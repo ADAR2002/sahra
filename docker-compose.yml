@@ -1,0 +1,19 @@
+services:
+  redis:
+    image: redis:7.4-alpine
+    # Append-only file: room state survives a Redis container restart.
+    command: ['redis-server', '--appendonly', 'yes']
+    ports:
+      # Host port 6390 (not 6379) so it doesn't clash with other projects' Redis.
+      - '6390:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  redis-data:

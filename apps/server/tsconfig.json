@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    // NestJS dependency injection reads constructor parameter types at runtime.
+    // These two flags make TypeScript emit that type info ("decorator metadata").
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    // Nest/DI classes get their fields set by the framework, not in constructors.
+    "strictPropertyInitialization": false,
+    "outDir": "./dist",
+    "rootDir": "."
+  },
+  "include": ["src", "test", "vitest.config.ts"]
+}

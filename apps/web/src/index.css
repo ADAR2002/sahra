@@ -1,0 +1,21 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Cairo', ui-sans-serif, system-ui, sans-serif;
+}
+
+/*
+ * RTL tip: prefer logical utilities (ms-N and me-N for margin-inline-start/end,
+ * ps-N and pe-N, text-start and text-end, start-N and end-N) over ml, mr, left, right.
+ * They flip automatically with dir="rtl", so layouts never need mirroring by hand.
+ */
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-indigo-950 font-sans text-indigo-50 antialiased;
+}
