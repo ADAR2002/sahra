@@ -2,7 +2,7 @@ import { MAX_PLAYERS, MIN_PLAYERS, type PlayerView, type RoomView } from '@sahra
 import { QRCodeSVG } from 'qrcode.react';
 import { type ReactNode, useCallback, useState } from 'react';
 import { ConnectionBadge } from '../components/ConnectionBadge';
-import { GameStarted } from '../components/GameStarted';
+import { HostGame } from '../components/game/HostGame';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { useOnConnect } from '../hooks/useOnConnect';
 import { errorMessage } from '../lib/errors';
@@ -35,7 +35,7 @@ export function HostPage() {
       </Centered>
     );
   }
-  if (room.phase !== 'LOBBY') return <GameStarted big />;
+  if (room.phase !== 'LOBBY') return <HostGame room={room} />;
   return <HostLobby room={room} />;
 }
 

@@ -1,0 +1,277 @@
+import { ANSWER_MAX_LENGTH, answerTextSchema, type MeView, type RoomView } from '@sahra/shared';
+import { type FormEvent, type ReactNode, useState } from 'react';
+import { errorMessage } from '../../lib/errors';
+import { castVote, restartGame, submitAnswer } from '../../lib/room-actions';
+import { Countdown } from '../Countdown';
+import { PlayerAvatar } from '../PlayerAvatar';
+import { PromptText } from '../PromptText';
+import { MEDALS, ranked, roundHint, roundTitle } from './game-utils';
+
+/** The phone during a game: what THIS player can do right now. */
+export function PlayerGame({
+  room,
+  me,
+  meId,
+}: {
+  room: RoomView;
+  me: MeView | null;
+  meId: string;
+}) {
+  const game = room.game;
+  const player = room.players.find((p) => p.id === meId);
+  if (!game || !player) return null;
+  // Ignore a private view left over from another seat (e.g. a tab that switched seats).
+  const mine = me?.playerId === meId ? me : null;
+
+  return (
+    <div className="flex w-full max-w-sm flex-col items-center gap-6">
+      <header className="flex w-full items-center justify-between gap-3 text-indigo-200">
+        <span className="flex items-center gap-2">
+          <PlayerAvatar player={player} size="sm" />
+          <span className="font-bold">{player.nickname}</span>
+        </span>
+        <span className="tabular-nums">{player.score} نقطة</span>
+      </header>
+      <PhaseView room={room} me={mine} meId={meId} />
+    </div>
+  );
+}
+
+function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId: string }) {
+  const game = room.game!;
+  switch (room.phase) {
+    case 'ROUND_INTRO':
+      return (
+        <Message emoji="🤔" title={roundTitle(game)}>
+          {roundHint(game)}
+          {game.multiplier > 1 && <b className="block text-amber-300">النقاط ×{game.multiplier}</b>}
+        </Message>
+      );
+
+    case 'ANSWERING': {
+      if (!me) return <Message emoji="⏳" title="لحظة…" />;
+      const index = me.prompts.findIndex((p) => p.answer === null);
+      const prompt = me.prompts[index];
+      if (!prompt) {
+        return (
+          <>
+            <Message emoji="✅" title="تمام! بعتت كل أجوبتك">
+              ناطرين الباقيين…
+            </Message>
+            <Countdown deadline={room.deadline} size="sm" />
+          </>
+        );
+      }
+      return (
+        <>
+          <Countdown deadline={room.deadline} size="sm" />
+          {me.prompts.length > 1 && (
+            <p className="text-indigo-300">
+              سؤال {index + 1} من {me.prompts.length}
+            </p>
+          )}
+          {/* key: a fresh form (empty text) for each prompt */}
+          <AnswerForm key={prompt.promptId} promptId={prompt.promptId} text={prompt.text} />
+        </>
+      );
+    }
+
+    case 'VOTING': {
+      const voting = me?.voting;
+      const matchup = room.game?.matchup;
+      if (!voting || !matchup) return <Message emoji="📺" title="اطّلع عالشاشة" />;
+      if (!voting.canVote) {
+        return (
+          <Message emoji="🙈" title="هاد سؤالك!">
+            خلّي الباقيين يصوّتوا… اطّلع عالشاشة
+          </Message>
+        );
+      }
+      if (voting.myVote) return <Message emoji="✅" title="صوّتت! اطّلع عالشاشة" />;
+      return (
+        <>
+          <Countdown deadline={room.deadline} size="sm" />
+          <VoteButtons
+            prompt={matchup.prompt}
+            options={matchup.answers.filter((a) => a.text !== null && a.id !== voting.myAnswerId)}
+          />
+        </>
+      );
+    }
+
+    case 'MATCHUP_REVEAL': {
+      const myPoints = room.game?.matchup?.answers
+        .filter((a) => a.reveal?.authorId === meId)
+        .reduce((sum, a) => sum + (a.reveal?.points ?? 0), 0);
+      return (
+        <Message emoji="📺" title="اطّلع عالشاشة">
+          {myPoints ? (
+            <b className="text-3xl text-emerald-300">
+              <bdi dir="ltr">+{myPoints}</bdi> إلك!
+            </b>
+          ) : null}
+        </Message>
+      );
+    }
+
+    case 'ROUND_RESULTS':
+    case 'GAME_OVER':
+      return <MyRank room={room} meId={meId} />;
+
+    default:
+      return null;
+  }
+}
+
+function AnswerForm({ promptId, text }: { promptId: string; text: string }) {
+  const [answer, setAnswer] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const length = [...answer.trim()].length;
+
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const parsed = answerTextSchema.safeParse(answer);
+    if (!parsed.success) {
+      setError(length === 0 ? 'اكتب شي!' : `الجواب لازم يكون لحد ${ANSWER_MAX_LENGTH} حرف`);
+      return;
+    }
+    setBusy(true);
+    const res = await submitAnswer(promptId, parsed.data);
+    setBusy(false);
+    // On success the server's me:state moves us to the next prompt.
+    if (!res.ok) setError(errorMessage(res.error.code));
+  };
+
+  return (
+    <form onSubmit={(e) => void onSubmit(e)} className="flex w-full flex-col gap-4">
+      <PromptText text={text} className="text-center text-2xl" />
+      <textarea
+        value={answer}
+        onChange={(e) => setAnswer(e.target.value)}
+        rows={3}
+        maxLength={ANSWER_MAX_LENGTH * 2 /* emoji are 2 UTF-16 units; zod checks the real limit */}
+        placeholder="اكتب جوابك الهضامة هون…"
+        aria-label="جوابك"
+        className="resize-none rounded-xl bg-indigo-900 px-4 py-3 text-xl outline-none focus:ring-2 focus:ring-amber-400"
+      />
+      <div className="flex items-center justify-between text-sm text-indigo-300">
+        <span className={`tabular-nums ${length > ANSWER_MAX_LENGTH ? 'text-rose-300' : ''}`}>
+          {length}/{ANSWER_MAX_LENGTH}
+        </span>
+        {error && (
+          <span role="alert" className="text-rose-300">
+            {error}
+          </span>
+        )}
+      </div>
+      <button
+        type="submit"
+        disabled={busy}
+        className="rounded-2xl bg-amber-400 px-6 py-4 text-2xl font-extrabold text-indigo-950 disabled:opacity-50"
+      >
+        {busy ? '…' : 'ابعت ✍️'}
+      </button>
+    </form>
+  );
+}
+
+function VoteButtons({
+  prompt,
+  options,
+}: {
+  prompt: string;
+  options: { id: string; text: string | null }[];
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const onVote = async (answerId: string) => {
+    setBusy(true);
+    const res = await castVote(answerId);
+    setBusy(false);
+    if (!res.ok) setError(errorMessage(res.error.code));
+  };
+
+  return (
+    <div className="flex w-full flex-col gap-4">
+      <PromptText text={prompt} className="text-center text-lg text-indigo-200" />
+      <p className="text-center text-2xl font-extrabold">شو الأهضم؟</p>
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          disabled={busy}
+          onClick={() => void onVote(option.id)}
+          className="rounded-2xl bg-indigo-800 px-5 py-4 text-start text-xl font-bold break-words active:bg-amber-400 active:text-indigo-950 disabled:opacity-50"
+        >
+          {option.text}
+        </button>
+      ))}
+      {error && (
+        <p role="alert" className="text-center text-rose-300">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function MyRank({ room, meId }: { room: RoomView; meId: string }) {
+  const [error, setError] = useState<string | null>(null);
+  const entry = ranked(room.players).find(({ player }) => player.id === meId);
+  const isVip = room.players.find((p) => p.id === meId)?.isVip ?? false;
+  const over = room.phase === 'GAME_OVER';
+  if (!entry) return null;
+
+  const onRestart = async () => {
+    const res = await restartGame();
+    setError(res.ok ? null : errorMessage(res.error.code));
+  };
+
+  return (
+    <>
+      <Message
+        emoji={MEDALS[entry.rank - 1] ?? '👏'}
+        title={over && entry.rank === 1 ? 'إنت بطل السهرة! 👑' : `مركزك: ${entry.rank}`}
+      >
+        <span className="text-3xl font-extrabold tabular-nums">{entry.player.score} نقطة</span>
+      </Message>
+      {over &&
+        (isVip ? (
+          <button
+            type="button"
+            onClick={() => void onRestart()}
+            className="w-full rounded-2xl bg-amber-400 px-6 py-4 text-2xl font-extrabold text-indigo-950"
+          >
+            نلعب كمان مرّة؟ 🔁
+          </button>
+        ) : (
+          <p className="text-center text-indigo-300">ناطرين صاحب التاج 👑 يقرر إذا منكمّل</p>
+        ))}
+      {error && (
+        <p role="alert" className="text-center text-rose-300">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+function Message({
+  emoji,
+  title,
+  children,
+}: {
+  emoji: string;
+  title: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center gap-3 text-center">
+      <span className="text-7xl">{emoji}</span>
+      <h1 className="text-3xl font-extrabold">{title}</h1>
+      {children && <div className="text-lg text-indigo-200">{children}</div>}
+    </div>
+  );
+}

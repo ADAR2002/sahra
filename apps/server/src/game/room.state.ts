@@ -1,4 +1,14 @@
 import type { RoomPhase, SessionEndReason } from '@sahra/shared';
+import type { PromptCard, PromptPack } from './content.js';
+import type { MatchupResult } from './scoring.js';
+import type { Timings } from './timings.js';
+
+/**
+ * Bump when RoomState's shape changes incompatibly. Rooms saved by an older
+ * server are then treated as expired instead of crashing the new code.
+ * (2 = Phase 2: deadline, game, scores.)
+ */
+export const ROOM_SCHEMA = 2;
 
 /**
  * Server-side truth about a room. This is what lives in Redis.
@@ -6,6 +16,7 @@ import type { RoomPhase, SessionEndReason } from '@sahra/shared';
  * use toRoomView() for that.
  */
 export interface RoomState {
+  schema: number;
   code: string;
   phase: RoomPhase;
   /** In join order. */
@@ -14,6 +25,10 @@ export interface RoomState {
   hostTokenHash: string;
   /** The socket currently showing the host screen, or null if disconnected. */
   hostSocketId: string | null;
+  /** When the current phase ends (epoch ms), or null if it waits for people. */
+  deadline: number | null;
+  /** Null in the lobby. */
+  game: GameState | null;
   createdAt: number;
   updatedAt: number;
   version: number;
@@ -27,6 +42,50 @@ export interface PlayerState {
   /** The ONE socket holding this seat, or null if disconnected. */
   socketId: string | null;
   joinedAt: number;
+  score: number;
+}
+
+export interface GameState {
+  /** Seeded generator state, saved after every step (see random.ts). */
+  rngState: number;
+  packId: string;
+  /** The pack, shuffled once at the start. Drawn in order, so no repeats within a game. */
+  deck: PromptCard[];
+  deckIndex: number;
+  /** 1-based. */
+  round: number;
+  /** This round's prompts and who must answer each. */
+  prompts: RoundPrompt[];
+  submissions: Submission[];
+  /** Built when answering ends: one per prompt that got at least one answer. */
+  matchups: MatchupState[];
+  matchupIndex: number;
+  /** Points earned this round, by player id. */
+  roundPoints: Record<string, number>;
+}
+
+export interface RoundPrompt {
+  id: string;
+  text: string;
+  authorIds: string[];
+}
+
+export interface Submission {
+  promptId: string;
+  authorId: string;
+  text: string;
+}
+
+export interface MatchupState {
+  promptId: string;
+  prompt: string;
+  /** Shuffled. PAIRS keeps a missing answer as text: null (shown as "didn't answer"). */
+  answers: { id: string; authorId: string; text: string | null }[];
+  /** Who may vote. */
+  voterIds: string[];
+  /** Voter id → answer id. */
+  votes: Record<string, string>;
+  result: MatchupResult | null;
 }
 
 /** Who is asking. Derived by the server from socket.data, never from the payload. */
@@ -45,7 +104,12 @@ export type RoomEvent =
   | { type: 'SOCKET_DISCONNECTED'; socketId: string }
   | { type: 'PLAYER_LEFT'; playerId: string }
   | { type: 'PLAYER_KICKED'; actor: Actor; playerId: string }
-  | { type: 'GAME_STARTED'; actor: Actor };
+  | { type: 'GAME_STARTED'; actor: Actor; seed: number; pack: PromptPack }
+  | { type: 'ANSWER_SUBMITTED'; playerId: string; promptId: string; text: string }
+  | { type: 'VOTE_CAST'; playerId: string; answerId: string }
+  /** A phase timer fired. Ignored unless `deadline` is still the room's current one. */
+  | { type: 'DEADLINE_REACHED'; deadline: number }
+  | { type: 'GAME_RESTARTED'; actor: Actor };
 
 /**
  * Side effects the reducer *asks for* but doesn't perform (it does no I/O).
@@ -55,4 +119,6 @@ export type RoomEffect = { type: 'END_SESSION'; socketId: string; reason: Sessio
 
 export interface RoomContext {
   now: number;
+  /** Defaults to DEFAULT_TIMINGS. */
+  timings?: Timings;
 }

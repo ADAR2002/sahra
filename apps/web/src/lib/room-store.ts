@@ -1,5 +1,6 @@
-import type { RoomView, SessionEndReason } from '@sahra/shared';
+import type { MeView, RoomView, SessionEndReason } from '@sahra/shared';
 import { useSyncExternalStore } from 'react';
+import { syncClock } from './clock';
 import { hostSession, playerSession } from './session';
 import { getSocket } from './socket';
 
@@ -10,10 +11,12 @@ import { getSocket } from './socket';
  */
 export interface RoomSnapshot {
   room: RoomView | null;
+  /** This player's private view (phones only): their prompts, whether they may vote. */
+  me: MeView | null;
   ended: SessionEndReason | null;
 }
 
-let snapshot: RoomSnapshot = { room: null, ended: null };
+let snapshot: RoomSnapshot = { room: null, me: null, ended: null };
 const listeners = new Set<() => void>();
 let wired = false;
 
@@ -31,8 +34,11 @@ function wireSocket(): void {
     const current = snapshot.room;
     // Ignore an out-of-date snapshot of the same room (e.g. an ack racing a broadcast).
     if (current && current.code === room.code && room.version < current.version) return;
+    syncClock(room.serverNow);
     update({ room, ended: null });
   });
+
+  socket.on('me:state', (me) => update({ me }));
 
   socket.on('session:ended', ({ reason }) => {
     if (reason === 'REPLACED') {
@@ -43,7 +49,7 @@ function wireSocket(): void {
     } else {
       playerSession.clear();
     }
-    update({ room: null, ended: reason });
+    update({ room: null, me: null, ended: reason });
   });
 }
 
@@ -58,7 +64,13 @@ export function useRoom(): RoomSnapshot {
 }
 
 export function setRoom(room: RoomView | null): void {
-  update({ room, ended: null });
+  if (room) syncClock(room.serverNow);
+  update(room ? { room, ended: null } : { room: null, me: null, ended: null });
+}
+
+/** For tests: put the store in a given state. */
+export function setSnapshot(next: Partial<RoomSnapshot>): void {
+  update(next);
 }
 
 export function clearEnded(): void {

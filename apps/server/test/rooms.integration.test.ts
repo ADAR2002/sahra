@@ -1,5 +1,7 @@
 import { MAX_PLAYERS, type RoomView } from '@sahra/shared';
 import { afterAll, afterEach, assert, beforeAll, describe, expect, it } from 'vitest';
+import type { Redis } from 'ioredis';
+import { REDIS } from '../src/redis/redis.module.js';
 import { startServer, TestClient, type TestServer, waitUntil } from './helpers.js';
 
 /**
@@ -219,5 +221,17 @@ describe('rooms & lobby (integration)', () => {
     expect(await phone.send('room:leave', {})).toEqual({ ok: true, data: null });
     await first.host.waitForRoom((r) => r.players.length === 0);
     expect((await phone.send('room:join', { roomCode: second.code, nickname: 'a' })).ok).toBe(true);
+  });
+
+  it('a room saved by an older server version counts as gone, so the screen makes a new one', async () => {
+    // What a Phase 1 server left in Redis: no schema, no game, already "started".
+    const redis = server.app.get<Redis>(REDIS);
+    await redis.set(
+      'room:BCDF',
+      JSON.stringify({ code: 'BCDF', phase: 'ROUND_INTRO', players: [] }),
+    );
+    const host = await connect();
+    const res = await host.send('host:rejoin', { roomCode: 'BCDF', hostToken: 'x'.repeat(43) });
+    expect(res).toMatchObject({ ok: false, error: { code: 'ROOM_NOT_FOUND' } });
   });
 });

@@ -1,10 +1,19 @@
-import { Injectable } from '@nestjs/common';
+import {
+  type BeforeApplicationShutdown,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { randomInt } from 'node:crypto';
+import type { Env } from '../config/env.js';
 import type { GameError } from '../game/room.errors.js';
 import { generateRoomCode } from '../game/room-code.js';
 import { createRoom, reduce } from '../game/room.reducer.js';
 import type { RoomEffect, RoomEvent, RoomState } from '../game/room.state.js';
+import { DEFAULT_TIMINGS, scaleTimings, type Timings } from '../game/timings.js';
 import { KeyedQueue } from './keyed-queue.js';
+import { RoomTimers } from './room-timers.js';
 import { RoomStore } from './room.store.js';
 import { hashSessionToken, newSessionToken } from './session-token.js';
 
@@ -12,17 +21,51 @@ export type DispatchResult =
   | { ok: true; state: RoomState; effects: RoomEffect[]; changed: boolean }
   | { ok: false; error: GameError | { code: 'ROOM_NOT_FOUND'; message: string } };
 
+export type DispatchSuccess = Extract<DispatchResult, { ok: true }>;
+
 const MAX_CODE_ATTEMPTS = 20;
 
 /**
  * The "imperative shell" around the pure reducer: owns the clock, randomness,
- * persistence and per-room serialization. Knows nothing about sockets.
+ * persistence, per-room serialization and phase timers. Knows nothing about sockets.
  */
 @Injectable()
-export class RoomsService {
+export class RoomsService implements OnApplicationBootstrap, BeforeApplicationShutdown {
+  private readonly logger = new Logger(RoomsService.name);
   private readonly queue = new KeyedQueue();
+  private readonly timings: Timings;
+  private readonly timers = new RoomTimers(
+    (code, deadline) => void this.onDeadline(code, deadline),
+  );
+  /** Changes nobody asked for over a socket (timers): the gateway broadcasts them. */
+  private onChange: (result: DispatchSuccess) => void = () => {};
 
-  constructor(private readonly store: RoomStore) {}
+  constructor(
+    private readonly store: RoomStore,
+    config: ConfigService<Env, true>,
+  ) {
+    this.timings = scaleTimings(DEFAULT_TIMINGS, config.get('GAME_TIME_SCALE', { infer: true }));
+  }
+
+  /** After a restart, re-arm every pending phase timer from Redis. */
+  async onApplicationBootstrap(): Promise<void> {
+    try {
+      const pending = await this.store.listDeadlines();
+      for (const { code, deadline } of pending) this.timers.set(code, deadline);
+      if (pending.length) this.logger.log(`re-armed ${pending.length} room timer(s)`);
+    } catch (err) {
+      // Not fatal: the server still works, those rooms just wait for a player action.
+      this.logger.error('could not re-arm room timers', err);
+    }
+  }
+
+  beforeApplicationShutdown(): void {
+    this.timers.clearAll();
+  }
+
+  onRoomChanged(listener: (result: DispatchSuccess) => void): void {
+    this.onChange = listener;
+  }
 
   async createRoom(hostSocketId: string): Promise<{ state: RoomState; hostToken: string }> {
     const hostToken = newSessionToken();
@@ -41,19 +84,35 @@ export class RoomsService {
     throw new Error('Could not find a free room code');
   }
 
-  /** load → reduce → save, serialized per room. */
+  /** load → reduce → save → re-arm the timer, serialized per room. */
   dispatch(code: string, event: RoomEvent): Promise<DispatchResult> {
     return this.queue.run(code, async (): Promise<DispatchResult> => {
       const state = await this.store.get(code);
       if (!state)
         return { ok: false, error: { code: 'ROOM_NOT_FOUND', message: 'Room not found' } };
 
-      const result = reduce(state, event, { now: Date.now() });
+      const result = reduce(state, event, { now: Date.now(), timings: this.timings });
       if (!result.ok) return result;
 
       const changed = result.state !== state;
-      if (changed) await this.store.save(result.state);
+      if (changed) {
+        await this.store.save(result.state);
+        this.timers.set(code, result.state.deadline);
+      }
       return { ...result, changed };
     });
+  }
+
+  private async onDeadline(code: string, deadline: number): Promise<void> {
+    try {
+      const result = await this.dispatch(code, { type: 'DEADLINE_REACHED', deadline });
+      if (!result.ok) {
+        if (result.error.code === 'ROOM_NOT_FOUND') await this.store.removeDeadline(code);
+        return;
+      }
+      if (result.changed) this.onChange(result);
+    } catch (err) {
+      this.logger.error(`deadline handling failed for room ${code}`, err);
+    }
   }
 }

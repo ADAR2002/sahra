@@ -6,8 +6,25 @@ export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 8;
 export const NICKNAME_MAX_LENGTH = 12;
 
-/** Grows in Phase 2 (ANSWERING, VOTING, RESULTS, GAME_OVER...). */
-export type RoomPhase = 'LOBBY' | 'ROUND_INTRO';
+/** Max answer length in characters (code points, so emoji count as one). */
+export const ANSWER_MAX_LENGTH = 60;
+export const ROUND_COUNT = 3;
+
+/**
+ * LOBBY → ROUND_INTRO → ANSWERING → (VOTING → MATCHUP_REVEAL)×N → ROUND_RESULTS
+ *       → next ROUND_INTRO … → GAME_OVER → (play again) LOBBY
+ */
+export type RoomPhase =
+  | 'LOBBY'
+  | 'ROUND_INTRO'
+  | 'ANSWERING'
+  | 'VOTING'
+  | 'MATCHUP_REVEAL'
+  | 'ROUND_RESULTS'
+  | 'GAME_OVER';
+
+/** PAIRS: two players answer each prompt, the rest vote. FINAL: everyone answers one prompt. */
+export type RoundKind = 'PAIRS' | 'FINAL';
 
 /** What clients see about a player. Never contains tokens or socket ids. */
 export interface PlayerView {
@@ -17,6 +34,7 @@ export interface PlayerView {
   color: number;
   connected: boolean;
   isVip: boolean;
+  score: number;
 }
 
 /** Snapshot of a room as broadcast to every client in it after each change. */
@@ -28,6 +46,71 @@ export interface RoomView {
   hostConnected: boolean;
   /** Increments on every change. Handy for debugging and spotting stale snapshots. */
   version: number;
+  /** Server clock when this snapshot was built: lets clients correct their own clock for countdowns. */
+  serverNow: number;
+  /** When the current phase ends (server epoch ms), or null if it waits for people. */
+  deadline: number | null;
+  /** Null in the lobby. */
+  game: GameView | null;
+}
+
+export interface GameView {
+  /** 1-based. */
+  round: number;
+  roundCount: number;
+  roundKind: RoundKind;
+  /** Points multiplier for this round (×1, ×2, ×3). */
+  multiplier: number;
+  /** ANSWERING: players who have answered all their prompts. */
+  answeredPlayerIds: string[];
+  /** VOTING / MATCHUP_REVEAL: the prompt on screen. */
+  matchup: MatchupView | null;
+  /** 0-based index of the current matchup, and how many there are this round. */
+  matchupIndex: number;
+  matchupCount: number;
+  /** ROUND_RESULTS / GAME_OVER: points earned this round, by player id. */
+  roundPoints: Record<string, number> | null;
+}
+
+export interface MatchupView {
+  prompt: string;
+  /** Shuffled, so screen position doesn't give away who wrote what. */
+  answers: AnswerView[];
+  /** Who has voted (not for what) so the screen can show progress. */
+  votedPlayerIds: string[];
+  voterCount: number;
+  /** Filled in MATCHUP_REVEAL. */
+  result: MatchupResultView | null;
+}
+
+export interface AnswerView {
+  id: string;
+  /** Null = the player didn't answer in time. */
+  text: string | null;
+  /** Authors and votes stay secret until the reveal. */
+  reveal: { authorId: string; voterIds: string[]; points: number } | null;
+}
+
+export interface MatchupResultView {
+  winnerAnswerId: string | null;
+  /** The winner got every single vote. */
+  sweep: boolean;
+  /** Only one answer came in, so nobody voted. */
+  forfeit: boolean;
+}
+
+/** Private, per player: sent only to that player's socket. */
+export interface MeView {
+  playerId: string;
+  /** ANSWERING: the prompts this player must answer (empty otherwise). */
+  prompts: { promptId: string; text: string; answer: string | null }[];
+  /** VOTING: what this player may do. Null outside VOTING. */
+  voting: {
+    canVote: boolean;
+    myVote: string | null;
+    /** In FINAL everyone votes, but not for their own answer. */
+    myAnswerId: string | null;
+  } | null;
 }
 
 export type SessionEndReason = 'KICKED' | 'REPLACED' | 'ROOM_CLOSED';

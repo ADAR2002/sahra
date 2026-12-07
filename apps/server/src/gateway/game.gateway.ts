@@ -3,12 +3,14 @@ import {
   ConnectedSocket,
   MessageBody,
   type OnGatewayDisconnect,
+  type OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
 import {
   type Ack,
+  answerSubmitPayloadSchema,
   type CreateRoomResult,
   emptyPayloadSchema,
   fail,
@@ -22,11 +24,13 @@ import {
   type PongPayload,
   type RoomView,
   type SocketSession,
+  voteCastPayloadSchema,
 } from '@sahra/shared';
-import { randomUUID } from 'node:crypto';
-import type { Actor, RoomEffect } from '../game/room.state.js';
-import { toRoomView } from '../game/room.view.js';
-import { type DispatchResult, RoomsService } from '../rooms/rooms.service.js';
+import { randomInt, randomUUID } from 'node:crypto';
+import { ContentService } from '../content/content.service.js';
+import type { Actor, RoomEffect, RoomEvent, RoomState } from '../game/room.state.js';
+import { toMeView, toRoomView } from '../game/room.view.js';
+import { type DispatchResult, type DispatchSuccess, RoomsService } from '../rooms/rooms.service.js';
 import { hashSessionToken, newSessionToken } from '../rooms/session-token.js';
 import { IntentError, parsePayload } from './intent-error.js';
 import { type AppServer, type AppSocket, clientEvent } from './typed-events.js';
@@ -42,15 +46,23 @@ const channel = (roomCode: string) => `room:${roomCode}`;
  * production nginx serves web + API from one origin. Same origin = no CORS.
  */
 @WebSocketGateway()
-export class GameGateway implements OnGatewayDisconnect, BeforeApplicationShutdown {
+export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeApplicationShutdown {
   private readonly logger = new Logger(GameGateway.name);
   private shuttingDown = false;
 
   @WebSocketServer() private readonly server: AppServer;
 
-  constructor(private readonly rooms: RoomsService) {}
+  constructor(
+    private readonly rooms: RoomsService,
+    private readonly content: ContentService,
+  ) {}
 
   // ── connection lifecycle ────────────────────────────────────────────────
+
+  /** Phase timers change rooms without any socket asking: broadcast those too. */
+  afterInit(): void {
+    this.rooms.onRoomChanged((result) => this.publish(result));
+  }
 
   /**
    * When the SERVER is going away (deploy, restart), every socket disconnects at once.
@@ -83,7 +95,7 @@ export class GameGateway implements OnGatewayDisconnect, BeforeApplicationShutdo
       const { state, hostToken } = await this.rooms.createRoom(socket.id);
       await this.attach(socket, { roomCode: state.code, role: 'host' });
       this.logger.log(`room ${state.code} created`);
-      return { hostToken, room: toRoomView(state) };
+      return { hostToken, room: view(state) };
     });
   }
 
@@ -104,7 +116,7 @@ export class GameGateway implements OnGatewayDisconnect, BeforeApplicationShutdo
       );
       await this.attach(socket, { roomCode, role: 'host' });
       this.publish(result);
-      return toRoomView(result.state);
+      return view(result.state);
     });
   }
 
@@ -149,7 +161,7 @@ export class GameGateway implements OnGatewayDisconnect, BeforeApplicationShutdo
       // Join the channel BEFORE broadcasting, so the new player gets the snapshot too.
       await this.attach(socket, { roomCode, role: 'player', playerId });
       this.publish(result);
-      return { playerId, playerToken, room: toRoomView(result.state) };
+      return { playerId, playerToken, room: view(result.state) };
     });
   }
 
@@ -171,7 +183,9 @@ export class GameGateway implements OnGatewayDisconnect, BeforeApplicationShutdo
       );
       await this.attach(socket, { roomCode, role: 'player', playerId });
       this.publish(result);
-      return toRoomView(result.state);
+      // publish() skips unchanged rooms, but a rejoining phone always needs its private view.
+      socket.emit('me:state', toMeView(result.state, playerId));
+      return view(result.state);
     });
   }
 
@@ -193,6 +207,35 @@ export class GameGateway implements OnGatewayDisconnect, BeforeApplicationShutdo
     });
   }
 
+  @SubscribeMessage(clientEvent('answer:submit'))
+  submitAnswer(@ConnectedSocket() socket: AppSocket, @MessageBody() body: unknown): Promise<Ack> {
+    return this.handle(async () => {
+      const { promptId, text } = parsePayload(answerSubmitPayloadSchema, body);
+      const session = this.requirePlayer(socket);
+      await this.run(session.roomCode, {
+        type: 'ANSWER_SUBMITTED',
+        playerId: session.playerId,
+        promptId,
+        text,
+      });
+      return null;
+    });
+  }
+
+  @SubscribeMessage(clientEvent('vote:cast'))
+  castVote(@ConnectedSocket() socket: AppSocket, @MessageBody() body: unknown): Promise<Ack> {
+    return this.handle(async () => {
+      const { answerId } = parsePayload(voteCastPayloadSchema, body);
+      const session = this.requirePlayer(socket);
+      await this.run(session.roomCode, {
+        type: 'VOTE_CAST',
+        playerId: session.playerId,
+        answerId,
+      });
+      return null;
+    });
+  }
+
   // ── host or VIP ─────────────────────────────────────────────────────────
 
   @SubscribeMessage(clientEvent('game:start'))
@@ -200,14 +243,24 @@ export class GameGateway implements OnGatewayDisconnect, BeforeApplicationShutdo
     return this.handle(async () => {
       parsePayload(emptyPayloadSchema, body);
       const session = this.requireSession(socket);
-      const result = this.expectOk(
-        await this.rooms.dispatch(session.roomCode, {
-          type: 'GAME_STARTED',
-          actor: actorOf(session),
-        }),
-      );
-      this.publish(result);
+      await this.run(session.roomCode, {
+        type: 'GAME_STARTED',
+        actor: actorOf(session),
+        // The reducer can't roll dice (it's pure), so the shell picks the seed.
+        seed: randomInt(0x7fffffff),
+        pack: this.content.getPack(),
+      });
       this.logger.log(`room ${session.roomCode} started`);
+      return null;
+    });
+  }
+
+  @SubscribeMessage(clientEvent('game:restart'))
+  restart(@ConnectedSocket() socket: AppSocket, @MessageBody() body: unknown): Promise<Ack> {
+    return this.handle(async () => {
+      parsePayload(emptyPayloadSchema, body);
+      const session = this.requireSession(socket);
+      await this.run(session.roomCode, { type: 'GAME_RESTARTED', actor: actorOf(session) });
       return null;
     });
   }
@@ -240,17 +293,32 @@ export class GameGateway implements OnGatewayDisconnect, BeforeApplicationShutdo
     }
   }
 
-  private expectOk(result: DispatchResult): Extract<DispatchResult, { ok: true }> {
+  private expectOk(result: DispatchResult): DispatchSuccess {
     if (!result.ok) throw new IntentError(result.error.code, result.error.message);
     return result;
   }
 
-  /** Carry out effects, then broadcast the new snapshot to everyone in the room. */
-  private publish(result: Extract<DispatchResult, { ok: true }>): void {
+  /** dispatch + expectOk + publish: the common shape of a simple intent. */
+  private async run(roomCode: string, event: RoomEvent): Promise<DispatchSuccess> {
+    const result = this.expectOk(await this.rooms.dispatch(roomCode, event));
+    this.publish(result);
+    return result;
+  }
+
+  /**
+   * Carry out effects, then broadcast the new snapshot to everyone in the room,
+   * plus each player's private view to that player's socket only.
+   */
+  private publish(result: DispatchSuccess): void {
     // Effects first: a kicked socket leaves the channel before the broadcast.
     result.effects.forEach((effect) => this.runEffect(effect));
-    if (result.changed) {
-      this.server.to(channel(result.state.code)).emit('room:state', toRoomView(result.state));
+    if (!result.changed) return;
+    const { state } = result;
+    this.server.to(channel(state.code)).emit('room:state', view(state));
+    for (const player of state.players) {
+      // Every socket is automatically in a Socket.IO room named after its own id.
+      if (player.socketId)
+        this.server.to(player.socketId).emit('me:state', toMeView(state, player.id));
     }
   }
 
@@ -285,6 +353,12 @@ export class GameGateway implements OnGatewayDisconnect, BeforeApplicationShutdo
     return session;
   }
 
+  private requirePlayer(socket: AppSocket): Extract<SocketSession, { role: 'player' }> {
+    const session = this.requireSession(socket);
+    if (session.role !== 'player') throw new IntentError('NOT_ALLOWED', 'Players only');
+    return session;
+  }
+
   private requireNoSession(socket: AppSocket): void {
     if (socket.data.session) throw new IntentError('ALREADY_IN_ROOM', 'Already in a room');
   }
@@ -296,6 +370,11 @@ export class GameGateway implements OnGatewayDisconnect, BeforeApplicationShutdo
       throw new IntentError('ALREADY_IN_ROOM', 'Already in a room');
     }
   }
+}
+
+/** Snapshot for clients, stamped with the server clock so they can run accurate countdowns. */
+function view(state: RoomState) {
+  return toRoomView(state, Date.now());
 }
 
 function actorOf(session: SocketSession): Actor {

@@ -1,12 +1,13 @@
-import { MAX_PLAYERS, MIN_PLAYERS } from '@sahra/shared';
+import { MAX_PLAYERS } from '@sahra/shared';
+import { applyGameEvent, settleAfterConnectionChange } from './flow.js';
 import { type GameError, gameError } from './room.errors.js';
-import type {
-  Actor,
-  PlayerState,
-  RoomContext,
-  RoomEffect,
-  RoomEvent,
-  RoomState,
+import {
+  type PlayerState,
+  ROOM_SCHEMA,
+  type RoomContext,
+  type RoomEffect,
+  type RoomEvent,
+  type RoomState,
 } from './room.state.js';
 
 export type ReduceResult =
@@ -20,12 +21,15 @@ export interface CreateRoomInput {
 
 export function createRoom(input: CreateRoomInput, ctx: RoomContext): RoomState {
   return {
+    schema: ROOM_SCHEMA,
     code: input.code,
     phase: 'LOBBY',
     players: [],
     vipId: null,
     hostTokenHash: input.hostTokenHash,
     hostSocketId: input.hostSocketId,
+    deadline: null,
+    game: null,
     createdAt: ctx.now,
     updatedAt: ctx.now,
     version: 1,
@@ -55,6 +59,7 @@ export function reduce(state: RoomState, event: RoomEvent, ctx: RoomContext): Re
         tokenHash: event.tokenHash,
         socketId: event.socketId,
         joinedAt: ctx.now,
+        score: 0,
       };
       return done(
         { ...state, players: [...state.players, player], vipId: state.vipId ?? player.id },
@@ -95,7 +100,8 @@ export function reduce(state: RoomState, event: RoomEvent, ctx: RoomContext): Re
       }
       const player = state.players.find((p) => p.socketId === event.socketId);
       if (!player) return unchanged(state);
-      return done(updatePlayer(state, player.id, { socketId: null }), ctx);
+      // If we were only waiting for this player, the phase can move on now.
+      return done(settle(updatePlayer(state, player.id, { socketId: null }), ctx), ctx);
     }
 
     case 'PLAYER_LEFT': {
@@ -117,15 +123,16 @@ export function reduce(state: RoomState, event: RoomEvent, ctx: RoomContext): Re
       return done(removePlayer(state, target.id), ctx, effects);
     }
 
-    case 'GAME_STARTED': {
-      if (!canStart(state, event.actor))
-        return err('NOT_ALLOWED', 'Only the host or VIP can start');
-      if (state.phase !== 'LOBBY') return err('GAME_ALREADY_STARTED', 'Game already started');
-      const connected = state.players.filter((p) => p.socketId !== null).length;
-      if (connected < MIN_PLAYERS) {
-        return err('NOT_ENOUGH_PLAYERS', `Need at least ${MIN_PLAYERS} connected players`);
-      }
-      return done({ ...state, phase: 'ROUND_INTRO' }, ctx);
+    // The game itself lives in flow.ts. It works on a private copy (see there).
+    case 'GAME_STARTED':
+    case 'GAME_RESTARTED':
+    case 'ANSWER_SUBMITTED':
+    case 'VOTE_CAST':
+    case 'DEADLINE_REACHED': {
+      const draft = structuredClone(state);
+      const result = applyGameEvent(draft, event, ctx);
+      if (!result.ok) return { ok: false, error: result.error };
+      return result.changed ? done(draft, ctx) : unchanged(state);
     }
   }
 }
@@ -144,8 +151,11 @@ function err(code: GameError['code'], message: string): ReduceResult {
   return { ok: false, error: gameError(code, message) };
 }
 
-function canStart(state: RoomState, actor: Actor): boolean {
-  return actor.role === 'host' || actor.playerId === state.vipId;
+/** Copy-on-write wrapper around settleAfterConnectionChange. */
+function settle(state: RoomState, ctx: RoomContext): RoomState {
+  if (state.phase !== 'ANSWERING' && state.phase !== 'VOTING') return state;
+  const draft = structuredClone(state);
+  return settleAfterConnectionChange(draft, ctx) ? draft : state;
 }
 
 /** Case-insensitive comparison so "Sami" and "sami" can't both join. */

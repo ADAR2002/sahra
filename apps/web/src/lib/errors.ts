@@ -14,6 +14,8 @@ const MESSAGES: Record<AckErrorCode, string> = {
   INVALID_SESSION: 'انتهت جلستك، فوت من جديد',
   VALIDATION_ERROR: 'في شي غلط بالمعلومات، تأكّد منها',
   INTERNAL_ERROR: 'صار في مشكلة، جرّب كمان مرّة',
+  WRONG_PHASE: 'خلص الوقت لهالشي 😅',
+  ALREADY_SUBMITTED: 'بعتّ قبل، ما فيك تغيّر',
 };
 
 export const errorMessage = (code: AckErrorCode): string => MESSAGES[code];

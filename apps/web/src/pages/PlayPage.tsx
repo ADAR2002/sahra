@@ -9,7 +9,7 @@ import {
 import { type FormEvent, type ReactNode, useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ConnectionBadge } from '../components/ConnectionBadge';
-import { GameStarted } from '../components/GameStarted';
+import { PlayerGame } from '../components/game/PlayerGame';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { useOnConnect } from '../hooks/useOnConnect';
 import { errorMessage } from '../lib/errors';
@@ -19,7 +19,7 @@ import { playerSession } from '../lib/session';
 
 /** The phone controller. */
 export function PlayPage() {
-  const { room, ended } = useRoom();
+  const { room, me: myView, ended } = useRoom();
   const session = playerSession.current();
   // If this tab already holds a seat, we're resuming (refresh / reconnect), not joining.
   const [resuming, setResuming] = useState(() => session !== null);
@@ -36,7 +36,11 @@ export function PlayPage() {
     if (me) {
       return (
         <Screen>
-          {room.phase === 'LOBBY' ? <PlayerLobby room={room} meId={me.id} /> : <GameStarted />}
+          {room.phase === 'LOBBY' ? (
+            <PlayerLobby room={room} meId={me.id} />
+          ) : (
+            <PlayerGame room={room} me={myView} meId={me.id} />
+          )}
           {!room.hostConnected && (
             <p className="rounded-xl bg-amber-400/15 p-3 text-sm text-amber-200">
               شاشة العرض مقطوعة… ناطرينها ترجع 📺

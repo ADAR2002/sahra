@@ -21,7 +21,9 @@ export type AckErrorCode =
   | 'NOT_ALLOWED'
   | 'NOT_IN_ROOM'
   | 'ALREADY_IN_ROOM'
-  | 'INVALID_SESSION';
+  | 'INVALID_SESSION'
+  | 'WRONG_PHASE'
+  | 'ALREADY_SUBMITTED';
 
 export const ok = <T>(data: T): Ack<T> => ({ ok: true, data });
 

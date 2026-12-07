@@ -1,6 +1,7 @@
 import type { Ack } from './ack.js';
-import type { RoomView, SessionEndReason } from './room.js';
+import type { MeView, RoomView, SessionEndReason } from './room.js';
 import type {
+  AnswerSubmitPayload,
   EmptyPayload,
   HostRejoinPayload,
   JoinRoomPayload,
@@ -8,6 +9,7 @@ import type {
   PingPayload,
   PlayerRejoinPayload,
   PongPayload,
+  VoteCastPayload,
 } from './schemas.js';
 
 /**
@@ -41,9 +43,13 @@ export interface ClientToServerEvents {
   'room:join': (payload: JoinRoomPayload, ack: (res: Ack<JoinRoomResult>) => void) => void;
   'player:rejoin': (payload: PlayerRejoinPayload, ack: (res: Ack<RoomView>) => void) => void;
   'room:leave': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
+  'answer:submit': (payload: AnswerSubmitPayload, ack: (res: Ack) => void) => void;
+  'vote:cast': (payload: VoteCastPayload, ack: (res: Ack) => void) => void;
 
   // Host screen or VIP phone
   'game:start': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
+  /** GAME_OVER → back to the lobby with the same players, scores reset. */
+  'game:restart': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
 }
 
 /** Messages the server pushes. */
@@ -52,6 +58,8 @@ export interface ServerToClientEvents {
   'room:state': (room: RoomView) => void;
   /** This socket no longer holds its seat (kicked, or the seat was opened elsewhere). */
   'session:ended': (payload: { reason: SessionEndReason }) => void;
+  /** This player's private view (their prompts, whether they may vote). Sent only to them. */
+  'me:state': (me: MeView) => void;
 }
 
 /** Who a socket is, set by the server after a successful create/join/rejoin. */

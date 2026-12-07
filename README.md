@@ -3,8 +3,25 @@
 An Arabic (Syrian dialect), AI-powered party game for gatherings. One shared screen shows the game;
 everyone plays from their phone's browser. No installs, no accounts.
 
-> Status: **Phase 1: rooms & lobby.** Create a room, join from phones, live lobby, reconnection,
-> start the game. Rounds come in Phase 2.
+> Status: **Phase 2: round "كمّل المثل".** A full game: 3 rounds (two pair rounds ×1/×2, then a
+> final where everyone answers ×3), voting, reveals, scores, a winner, and "play again". Prompts are
+> a static Syrian pack for now; the AI writes them from Phase 3.
+
+## How a game goes
+
+```
+LOBBY → ROUND_INTRO → ANSWERING → (VOTING → MATCHUP_REVEAL) × prompts → ROUND_RESULTS
+      → next round … → GAME_OVER → (play again) LOBBY
+```
+
+- **Pair rounds (1–2):** with N players there are N prompts; each prompt goes to two players, and
+  everyone else votes on it. **Final (3):** everyone answers the same prompt, everyone votes (not
+  for themselves).
+- **Points** (× the round's multiplier): 100 per vote, +100 for the most votes (no bonus on a
+  tie), +250 more if you took every vote (at least 2). If only one of the pair answered, that
+  answer wins by forfeit (the win bonus only) and voting is skipped.
+- A phase ends when its timer runs out, or early once every **connected** player is done. An
+  offline player never holds up the room.
 
 ## Repo layout
 
@@ -41,6 +58,8 @@ pnpm dev                      # builds shared, then runs shared (watch) + server
 
 Open <http://localhost:5173/host> for the shared screen, and `/play` in other tabs for players.
 
+**Faster games while testing:** set `GAME_TIME_SCALE=0.3` in `apps/server/.env` (all timers ×0.3).
+
 **Testing with several players in one browser:** each tab is its own player. The seat is kept in
 the tab's sessionStorage, so tabs don't steal each other's seat. Refreshing a tab puts it back in
 the same seat.
@@ -65,11 +84,19 @@ socket intent → zod validation → per-room queue → load (Redis) → reduce 
 
 - `src/game/`: the rules as a **pure state machine**: `reduce(state, event, { now }) → new state`.
   No I/O, clock or randomness (ESLint enforces this). Unit-tested without sockets or Redis.
+  Randomness (who gets which prompt, answer order) comes from a seeded generator whose seed
+  arrives with `GAME_STARTED` and whose state is saved in the room, so a game is replayable.
 - `src/rooms/`: the shell around it: Redis store (one JSON blob per room, TTL refreshed on every
   write), per-room serial queue (no lost writes when players act at the same moment), service.
 - `src/gateway/`: Socket.IO intents → domain events. Identity comes from `socket.data.session`,
   set by the server, never from the payload. Runs the reducer's effects (e.g. "end that socket").
 - Seats are protected by a random token. Only its SHA-256 hash is stored.
+- **Timers:** the room stores its phase `deadline`; an in-memory timer per room just _wakes the
+  server up_ to dispatch `DEADLINE_REACHED` (ignored if the deadline is stale). Deadlines are also
+  indexed in a Redis sorted set, so after a restart every pending timer is re-armed.
+- **Privacy:** `room:state` goes to everyone and never says who wrote an answer before the
+  reveal. Each player's prompts and ballot come in `me:state`, sent only to their socket.
+- Rooms carry a `schema` number. A room saved by an older, incompatible server counts as expired.
 
 ## Scripts (run from the repo root)
 

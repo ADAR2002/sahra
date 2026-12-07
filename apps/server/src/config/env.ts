@@ -20,6 +20,8 @@ export const envSchema = z.object({
     .int()
     .positive()
     .default(2 * 60 * 60),
+  /** Multiplies every phase duration. 1 = normal; tests use ~0.05 to play a game in seconds. */
+  GAME_TIME_SCALE: z.coerce.number().positive().max(10).default(1),
 });
 
 export type Env = z.infer<typeof envSchema>;

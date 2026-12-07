@@ -10,6 +10,8 @@ export type GameErrorCode = Extract<
   | 'NOT_ALLOWED'
   | 'NOT_IN_ROOM'
   | 'INVALID_SESSION'
+  | 'WRONG_PHASE'
+  | 'ALREADY_SUBMITTED'
 >;
 
 export interface GameError {

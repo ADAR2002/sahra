@@ -9,6 +9,7 @@ describe('validateEnv', () => {
       REDIS_URL: 'redis://127.0.0.1:6390',
       REDIS_KEY_PREFIX: 'sahra:',
       ROOM_TTL_SECONDS: 7200,
+      GAME_TIME_SCALE: 1,
     });
   });
 

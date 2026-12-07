@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { NICKNAME_MAX_LENGTH, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from './room.js';
+import {
+  ANSWER_MAX_LENGTH,
+  NICKNAME_MAX_LENGTH,
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
+} from './room.js';
 
 // Payloads coming FROM clients get a zod schema: the server must never trust them.
 // The client reuses the same schemas to validate forms before sending.
@@ -56,3 +61,21 @@ export type HostRejoinPayload = z.input<typeof hostRejoinPayloadSchema>;
 
 export const kickPayloadSchema = z.object({ playerId: idSchema });
 export type KickPayload = z.input<typeof kickPayloadSchema>;
+
+/** Game ids (prompts, answers) are short server-made strings, not uuids. */
+const gameIdSchema = z.string().min(1).max(32);
+
+export const answerTextSchema = z
+  .string()
+  .transform((s) => s.trim().replace(/\s+/g, ' '))
+  .refine((s) => s.length > 0, 'Answer is required')
+  .refine((s) => [...s].length <= ANSWER_MAX_LENGTH, 'Answer is too long');
+
+export const answerSubmitPayloadSchema = z.object({
+  promptId: gameIdSchema,
+  text: answerTextSchema,
+});
+export type AnswerSubmitPayload = z.input<typeof answerSubmitPayloadSchema>;
+
+export const voteCastPayloadSchema = z.object({ answerId: gameIdSchema });
+export type VoteCastPayload = z.input<typeof voteCastPayloadSchema>;

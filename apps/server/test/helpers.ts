@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import {
   type ClientToServerEvents,
@@ -9,6 +10,7 @@ import {
   type RoomView,
   sendIntent,
   type ServerToClientEvents,
+  type MeView,
   type SessionEndReason,
 } from '@sahra/shared';
 import { randomUUID } from 'node:crypto';
@@ -16,26 +18,48 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { io, type Socket } from 'socket.io-client';
 import { AppModule } from '../src/app.module.js';
+import { validateEnv } from '../src/config/env.js';
 import { configureApp } from '../src/configure-app.js';
 
 export interface TestServer {
   app: INestApplication;
   url: string;
+  /** Redis key prefix of this server: pass it to another startServer() to share its data. */
+  prefix: string;
   close(): Promise<void>;
+}
+
+export interface ServerOptions {
+  prefix?: string;
+  /** GAME_TIME_SCALE: 0.01 turns a 60s phase into 0.6s. */
+  timeScale?: number;
 }
 
 /**
  * Boots the real app on a random port. Each run gets its own Redis key prefix
  * and a short TTL, so tests never see (or leave behind) other data.
+ *
+ * Config is injected by overriding ConfigService, NOT by setting process.env:
+ * ConfigModule.forRoot() reads and validates the env when app.module.ts is
+ * IMPORTED, which happens before any test code runs.
  */
-export async function startServer(): Promise<TestServer> {
-  process.env.REDIS_KEY_PREFIX = `sahra-test:${randomUUID()}:`;
-  process.env.ROOM_TTL_SECONDS = '120';
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+export async function startServer(options: ServerOptions = {}): Promise<TestServer> {
+  const prefix = options.prefix ?? `sahra-test:${randomUUID()}:`;
+  const env = validateEnv({
+    ...process.env,
+    NODE_ENV: 'test',
+    REDIS_KEY_PREFIX: prefix,
+    ROOM_TTL_SECONDS: '120',
+    GAME_TIME_SCALE: String(options.timeScale ?? 1),
+  });
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(ConfigService)
+    .useValue(new ConfigService(env))
+    .compile();
   const app = configureApp(moduleRef.createNestApplication());
   await app.listen(0);
   const { port } = (app.getHttpServer() as Server).address() as AddressInfo;
-  return { app, url: `http://127.0.0.1:${port}`, close: () => app.close() };
+  return { app, url: `http://127.0.0.1:${port}`, prefix, close: () => app.close() };
 }
 
 type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
@@ -44,11 +68,18 @@ type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 export class TestClient {
   readonly socket: ClientSocket;
   room: RoomView | null = null;
+  me: MeView | null = null;
+  /** Every snapshot received, oldest first: lets tests inspect phases they raced past. */
+  readonly history: RoomView[] = [];
   endedReason: SessionEndReason | null = null;
 
   private constructor(url: string) {
     this.socket = io(url, { transports: ['websocket'], forceNew: true, reconnection: false });
-    this.socket.on('room:state', (room) => (this.room = room));
+    this.socket.on('room:state', (room) => {
+      this.room = room;
+      this.history.push(room);
+    });
+    this.socket.on('me:state', (me) => (this.me = me));
     this.socket.on('session:ended', ({ reason }) => (this.endedReason = reason));
   }
 
@@ -69,6 +100,11 @@ export class TestClient {
   async waitForRoom(predicate: (room: RoomView) => boolean, timeoutMs = 2_000): Promise<RoomView> {
     await waitUntil(() => this.room !== null && predicate(this.room), timeoutMs);
     return this.room!;
+  }
+
+  async waitForMe(predicate: (me: MeView) => boolean, timeoutMs = 2_000): Promise<MeView> {
+    await waitUntil(() => this.me !== null && predicate(this.me), timeoutMs);
+    return this.me!;
   }
 
   disconnect(): void {

@@ -1,0 +1,28 @@
+/** How long each timed phase lasts. Phases not listed (LOBBY, GAME_OVER) wait for people. */
+export interface Timings {
+  roundIntroMs: number;
+  answeringMs: number;
+  /** The final round has one prompt but it's worth ×3: a bit more time to think. */
+  finalAnsweringMs: number;
+  votingMs: number;
+  revealMs: number;
+  roundResultsMs: number;
+}
+
+export const DEFAULT_TIMINGS: Timings = {
+  roundIntroMs: 4_000,
+  answeringMs: 60_000,
+  finalAnsweringMs: 75_000,
+  votingMs: 20_000,
+  revealMs: 6_000,
+  roundResultsMs: 8_000,
+};
+
+/** Speeds the whole game up or down (GAME_TIME_SCALE). Tests run at ~0.05 = 20× faster. */
+export function scaleTimings(timings: Timings, scale: number): Timings {
+  const scaled = {} as Timings;
+  for (const key of Object.keys(timings) as (keyof Timings)[]) {
+    scaled[key] = Math.max(1, Math.round(timings[key] * scale));
+  }
+  return scaled;
+}

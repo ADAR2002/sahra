@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createRoom, reduce, type ReduceResult } from './room.reducer.js';
 import type { RoomEvent, RoomState } from './room.state.js';
 import { toRoomView } from './room.view.js';
+import { startEvent } from '../../test/game-fixtures.js';
 
 // ── test helpers ───────────────────────────────────────────────────────────
 // The reducer is pure, so tests are just: build a state, apply events, assert.
@@ -46,20 +47,23 @@ function roomWith(...ids: string[]): RoomState {
 
 describe('createRoom', () => {
   it('starts an empty lobby with the host connected', () => {
-    const view = toRoomView(newRoom());
+    const view = toRoomView(newRoom(), ctx.now);
     expect(view).toEqual({
       code: 'BCDF',
       phase: 'LOBBY',
       players: [],
       hostConnected: true,
       version: 1,
+      serverNow: 1_000,
+      deadline: null,
+      game: null,
     });
   });
 });
 
 describe('joining', () => {
   it('adds players in order; the first one is VIP', () => {
-    const view = toRoomView(roomWith('a', 'b', 'c'));
+    const view = toRoomView(roomWith('a', 'b', 'c'), ctx.now);
     expect(view.players.map((p) => [p.id, p.isVip])).toEqual([
       ['a', true],
       ['b', false],
@@ -84,7 +88,7 @@ describe('joining', () => {
   });
 
   it('rejects joining after the game started', () => {
-    const state = apply(roomWith('a', 'b', 'c'), { type: 'GAME_STARTED', actor: HOST });
+    const state = apply(roomWith('a', 'b', 'c'), startEvent(HOST));
     expectError(reduce(state, join('late'), ctx), 'GAME_ALREADY_STARTED');
   });
 
@@ -101,7 +105,11 @@ describe('joining', () => {
 describe('disconnect & rejoin', () => {
   it('marks a player offline but keeps their seat', () => {
     const state = apply(roomWith('a', 'b'), { type: 'SOCKET_DISCONNECTED', socketId: 'sock-a' });
-    expect(toRoomView(state).players[0]).toMatchObject({ id: 'a', connected: false, isVip: true });
+    expect(toRoomView(state, ctx.now).players[0]).toMatchObject({
+      id: 'a',
+      connected: false,
+      isVip: true,
+    });
   });
 
   it('puts a player back in the same seat with the right token', () => {
@@ -151,7 +159,7 @@ describe('disconnect & rejoin', () => {
       reduce(state, { type: 'SOCKET_DISCONNECTED', socketId: 'sock-a' }, ctx),
     );
     expect(result.state).toBe(state); // same object: nothing changed
-    expect(toRoomView(result.state).players[0]?.connected).toBe(true);
+    expect(toRoomView(result.state, ctx.now).players[0]?.connected).toBe(true);
   });
 
   it('treats rejoining from the same socket as a no-op', () => {
@@ -168,13 +176,13 @@ describe('disconnect & rejoin', () => {
 
   it('lets the host screen disconnect and come back', () => {
     let state = apply(newRoom(), { type: 'SOCKET_DISCONNECTED', socketId: 'host-sock' });
-    expect(toRoomView(state).hostConnected).toBe(false);
+    expect(toRoomView(state, ctx.now).hostConnected).toBe(false);
     expectError(
       reduce(state, { type: 'HOST_REJOINED', tokenHash: 'wrong', socketId: 'h2' }, ctx),
       'INVALID_SESSION',
     );
     state = apply(state, { type: 'HOST_REJOINED', tokenHash: 'host-hash', socketId: 'h2' });
-    expect(toRoomView(state).hostConnected).toBe(true);
+    expect(toRoomView(state, ctx.now).hostConnected).toBe(true);
   });
 });
 
@@ -214,7 +222,7 @@ describe('leaving & kicking', () => {
   });
 
   it('rejects leaving/kicking once the game started', () => {
-    const state = apply(roomWith('a', 'b', 'c'), { type: 'GAME_STARTED', actor: HOST });
+    const state = apply(roomWith('a', 'b', 'c'), startEvent(HOST));
     expectError(reduce(state, { type: 'PLAYER_LEFT', playerId: 'a' }, ctx), 'NOT_ALLOWED');
     expectError(
       reduce(state, { type: 'PLAYER_KICKED', actor: HOST, playerId: 'a' }, ctx),
@@ -225,21 +233,16 @@ describe('leaving & kicking', () => {
 
 describe('starting the game', () => {
   it('lets the VIP start with 3 connected players', () => {
-    const state = apply(roomWith('a', 'b', 'c'), { type: 'GAME_STARTED', actor: asPlayer('a') });
+    const state = apply(roomWith('a', 'b', 'c'), startEvent(asPlayer('a')));
     expect(state.phase).toBe('ROUND_INTRO');
   });
 
   it('lets the host start', () => {
-    expect(apply(roomWith('a', 'b', 'c'), { type: 'GAME_STARTED', actor: HOST }).phase).toBe(
-      'ROUND_INTRO',
-    );
+    expect(apply(roomWith('a', 'b', 'c'), startEvent(HOST)).phase).toBe('ROUND_INTRO');
   });
 
   it('rejects a non-VIP player', () => {
-    expectError(
-      reduce(roomWith('a', 'b', 'c'), { type: 'GAME_STARTED', actor: asPlayer('b') }, ctx),
-      'NOT_ALLOWED',
-    );
+    expectError(reduce(roomWith('a', 'b', 'c'), startEvent(asPlayer('b')), ctx), 'NOT_ALLOWED');
   });
 
   it('counts only CONNECTED players towards the minimum', () => {
@@ -247,18 +250,18 @@ describe('starting the game', () => {
       type: 'SOCKET_DISCONNECTED',
       socketId: 'sock-c',
     });
-    expectError(reduce(state, { type: 'GAME_STARTED', actor: HOST }, ctx), 'NOT_ENOUGH_PLAYERS');
+    expectError(reduce(state, startEvent(HOST), ctx), 'NOT_ENOUGH_PLAYERS');
   });
 
   it('rejects starting twice', () => {
-    const state = apply(roomWith('a', 'b', 'c'), { type: 'GAME_STARTED', actor: HOST });
-    expectError(reduce(state, { type: 'GAME_STARTED', actor: HOST }, ctx), 'GAME_ALREADY_STARTED');
+    const state = apply(roomWith('a', 'b', 'c'), startEvent(HOST));
+    expectError(reduce(state, startEvent(HOST), ctx), 'GAME_ALREADY_STARTED');
   });
 });
 
 describe('toRoomView', () => {
   it('never exposes tokens or socket ids', () => {
-    const json = JSON.stringify(toRoomView(roomWith('a', 'b')));
+    const json = JSON.stringify(toRoomView(roomWith('a', 'b'), ctx.now));
     expect(json).not.toMatch(/hash|sock/);
   });
 });

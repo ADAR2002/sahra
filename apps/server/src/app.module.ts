@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnv } from './config/env.js';
+import { ContentService } from './content/content.service.js';
 import { GameGateway } from './gateway/game.gateway.js';
 import { HealthController } from './health/health.controller.js';
 import { RedisModule } from './redis/redis.module.js';
@@ -10,6 +11,6 @@ import { RoomsService } from './rooms/rooms.service.js';
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }), RedisModule],
   controllers: [HealthController],
-  providers: [RoomStore, RoomsService, GameGateway],
+  providers: [RoomStore, RoomsService, ContentService, GameGateway],
 })
 export class AppModule {}

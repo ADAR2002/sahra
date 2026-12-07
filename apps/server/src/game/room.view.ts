@@ -1,11 +1,15 @@
-import type { RoomView } from '@sahra/shared';
-import type { RoomState } from './room.state.js';
+import type { GameView, MatchupView, MeView, RoomView } from '@sahra/shared';
+import type { GameState, MatchupState, RoomState } from './room.state.js';
+import { roundConfig, ROUNDS } from './rules.js';
 
 /**
  * The ONLY way room state leaves the server. Whitelists fields instead of
  * deleting secret ones, so a field added to RoomState later can't leak by accident.
+ *
+ * This snapshot goes to EVERYONE (host screen and all phones), so it must not
+ * say who wrote which answer before the reveal, or who got which prompt.
  */
-export function toRoomView(state: RoomState): RoomView {
+export function toRoomView(state: RoomState, now: number): RoomView {
   return {
     code: state.code,
     phase: state.phase,
@@ -15,8 +19,94 @@ export function toRoomView(state: RoomState): RoomView {
       color: p.color,
       connected: p.socketId !== null,
       isVip: p.id === state.vipId,
+      score: p.score,
     })),
     hostConnected: state.hostSocketId !== null,
     version: state.version,
+    serverNow: now,
+    deadline: state.deadline,
+    game: state.game ? toGameView(state, state.game) : null,
   };
+}
+
+function toGameView(state: RoomState, game: GameState): GameView {
+  const config = roundConfig(game.round);
+  const onMatchup = state.phase === 'VOTING' || state.phase === 'MATCHUP_REVEAL';
+  const matchup = onMatchup ? game.matchups[game.matchupIndex] : undefined;
+  const showRoundPoints = state.phase === 'ROUND_RESULTS' || state.phase === 'GAME_OVER';
+
+  return {
+    round: game.round,
+    roundCount: ROUNDS.length,
+    roundKind: config.kind,
+    multiplier: config.multiplier,
+    answeredPlayerIds: state.players
+      .filter((p) => {
+        const mine = game.prompts.filter((pr) => pr.authorIds.includes(p.id));
+        return (
+          mine.length > 0 &&
+          mine.every((pr) =>
+            game.submissions.some((s) => s.authorId === p.id && s.promptId === pr.id),
+          )
+        );
+      })
+      .map((p) => p.id),
+    matchup: matchup ? toMatchupView(matchup, state.phase === 'MATCHUP_REVEAL') : null,
+    matchupIndex: game.matchupIndex,
+    matchupCount: game.matchups.length,
+    roundPoints: showRoundPoints ? { ...game.roundPoints } : null,
+  };
+}
+
+function toMatchupView(m: MatchupState, revealed: boolean): MatchupView {
+  const result = revealed ? m.result : null;
+  return {
+    prompt: m.prompt,
+    answers: m.answers.map((a) => ({
+      id: a.id,
+      text: a.text,
+      reveal: result
+        ? {
+            authorId: a.authorId,
+            voterIds: Object.keys(m.votes).filter((voter) => m.votes[voter] === a.id),
+            points: result.points[a.id] ?? 0,
+          }
+        : null,
+    })),
+    votedPlayerIds: Object.keys(m.votes),
+    voterCount: m.voterIds.length,
+    result: result
+      ? { winnerAnswerId: result.winnerAnswerId, sweep: result.sweep, forfeit: result.forfeit }
+      : null,
+  };
+}
+
+/** One player's private view: their prompts, and what they may vote for. */
+export function toMeView(state: RoomState, playerId: string): MeView {
+  const game = state.game;
+  const me: MeView = { playerId, prompts: [], voting: null };
+  if (!game) return me;
+
+  if (state.phase === 'ANSWERING') {
+    me.prompts = game.prompts
+      .filter((p) => p.authorIds.includes(playerId))
+      .map((p) => ({
+        promptId: p.id,
+        text: p.text,
+        answer:
+          game.submissions.find((s) => s.authorId === playerId && s.promptId === p.id)?.text ??
+          null,
+      }));
+  }
+  if (state.phase === 'VOTING') {
+    const m = game.matchups[game.matchupIndex];
+    if (m) {
+      me.voting = {
+        canVote: m.voterIds.includes(playerId),
+        myVote: m.votes[playerId] ?? null,
+        myAnswerId: m.answers.find((a) => a.authorId === playerId)?.id ?? null,
+      };
+    }
+  }
+  return me;
 }

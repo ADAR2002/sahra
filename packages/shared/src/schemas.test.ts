@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { nicknameSchema, pingPayloadSchema, roomCodeSchema } from './schemas.js';
+import {
+  answerSubmitPayloadSchema,
+  answerTextSchema,
+  nicknameSchema,
+  pingPayloadSchema,
+  roomCodeSchema,
+  voteCastPayloadSchema,
+} from './schemas.js';
 
 describe('pingPayloadSchema', () => {
   it('accepts a valid timestamp', () => {
@@ -36,5 +43,30 @@ describe('nicknameSchema', () => {
 
   it.each(['', '   ', 'a'.repeat(13)])('rejects %j', (name) => {
     expect(nicknameSchema.safeParse(name).success).toBe(false);
+  });
+});
+
+describe('answerTextSchema', () => {
+  it('trims and collapses whitespace', () => {
+    expect(answerTextSchema.parse('  الدار   قبل  \n الجار ')).toBe('الدار قبل الجار');
+  });
+
+  it('allows up to 60 characters, counting emoji as one', () => {
+    expect(answerTextSchema.safeParse('😂'.repeat(60)).success).toBe(true);
+    expect(answerTextSchema.safeParse('😂'.repeat(61)).success).toBe(false);
+  });
+
+  it.each(['', '   \n '])('rejects blank %j', (text) => {
+    expect(answerTextSchema.safeParse(text).success).toBe(false);
+  });
+});
+
+describe('game intent payloads', () => {
+  it('require short ids', () => {
+    expect(answerSubmitPayloadSchema.safeParse({ promptId: 'abc', text: 'هلا' }).success).toBe(
+      true,
+    );
+    expect(answerSubmitPayloadSchema.safeParse({ promptId: '', text: 'هلا' }).success).toBe(false);
+    expect(voteCastPayloadSchema.safeParse({ answerId: 'x'.repeat(33) }).success).toBe(false);
   });
 });
