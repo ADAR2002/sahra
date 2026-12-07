@@ -13,6 +13,7 @@ describe('validateEnv', () => {
       LLM_PROVIDER: 'off',
       LLM_MODEL: 'claude-opus-5-5',
       LLM_EFFORT: 'low',
+      LLM_HOST_MODEL: 'claude-haiku-5-5',
       PACKS_PER_THEME: 3,
     });
   });

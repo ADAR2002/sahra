@@ -3,11 +3,11 @@
 An Arabic (Syrian dialect), AI-powered party game for gatherings. One shared screen shows the game;
 everyone plays from their phone's browser. No installs, no accounts.
 
-> Status: **Phase 4: «مين الكذّاب؟» (trivia bluff round).** A full game: 3 rounds (a pair round
-> ×1, a trivia bluff round ×2, then a final where everyone answers ×3), voting, reveals, scores, a
-> winner, and "play again". The host picks a theme in the lobby; Claude writes and reviews themed
-> prompt packs and fact-checked trivia ahead of time, and the built-in Syrian packs are the
-> fallback.
+> Status: **Phase 5: «الحكواتي», the AI host.** A full game: 3 rounds (a pair round ×1, a
+> trivia bluff round ×2, then a final where everyone answers ×3), voting, reveals, scores, a winner,
+> and "play again". The host picks a theme in the lobby; Claude writes and reviews themed prompt
+> packs and fact-checked trivia ahead of time, and the built-in Syrian packs are the fallback.
+> Between rounds and at the end, an AI host comments on the game, word by word, on the TV.
 
 ## How a game goes
 
@@ -151,6 +151,32 @@ checker lowers the risk of a wrong fact but cannot remove it.
 ```powershell
 pnpm --filter @sahra/server gen:trivia                   # fill the trivia shelf up to PACKS_PER_THEME
 ```
+
+## The AI host «الحكواتي»
+
+```
+last reveal of a round → reducer emits COMMENTARY(facts) → gateway → CommentaryService
+  → Claude streams (Haiku) → whole words, word filter → commentary:line → host screen
+```
+
+- **When:** after each round and once at the end (4 lines a game). The round's line is requested
+  as its **last reveal starts**: every point is known by then, so the model gets the reveal's
+  seconds as a head start and the results screen usually shows a finished line.
+- **The reducer decides, the shell speaks.** `src/game/commentary.ts` is pure: it compares the room
+  before and after each event and emits a `COMMENTARY` effect exactly once per moment, with only
+  public facts (names, scores, revealed answers). The gateway runs it next to the game: phase
+  timers never wait for the model.
+- **Streaming:** `LlmService.stream()` has two clocks (3s to the first word, 8s for the whole line)
+  and no retry. Each update re-sends the whole line so far (`commentary:line`), so a missed message
+  never breaks it. Only whole words are sent, and each one passes the word filter first; if the
+  filter trips, the model is stopped and a ready-made line replaces it.
+- **Limits:** at most 160 characters (cut at a sentence end), a small `max_tokens`, and at most 6
+  model calls per room per 10 minutes. The tone guide lives in `prompts/host.v1.md`; player names
+  and answers are passed as data inside `<game_data>` so they can't steer the host.
+- **Always speaks:** with `LLM_PROVIDER=off`, or when the model is slow or fails, the host says a
+  ready-made line (`src/commentary/fallback-lines.ts`).
+- **Model:** `LLM_HOST_MODEL` (default `claude-haiku-5-5`, fast and cheap, thinking off). Costs are
+  logged per room: `HGETALL sahra:usage:host:<CODE>`.
 
 ## Scripts (run from the repo root)
 

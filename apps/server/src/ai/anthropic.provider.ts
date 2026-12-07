@@ -5,6 +5,8 @@ import {
   type LlmProvider,
   type LlmRequest,
   type LlmResponse,
+  type LlmStreamRequest,
+  type LlmStreamResult,
   type LlmUsage,
   NO_USAGE,
 } from './llm.types.js';
@@ -77,9 +79,69 @@ export class AnthropicProvider implements LlmProvider {
       clearTimeout(timer);
     }
   }
+
+  /**
+   * Live text (the AI host). Plain messages API, no structured output: the
+   * reply is a sentence or two, shown word by word as it arrives.
+   */
+  async stream(
+    request: LlmStreamRequest,
+    onText: (delta: string) => void,
+  ): Promise<LlmStreamResult> {
+    const model = request.model ?? this.options.model;
+    const stream = this.client.messages.stream(
+      {
+        model,
+        max_tokens: request.maxTokens,
+        system: request.system,
+        messages: [{ role: 'user', content: request.user }],
+        // Haiku can skip thinking entirely: the first word comes sooner. Opus 5.5
+        // always thinks (disabling it is a 400), so it gets the lowest effort instead.
+        ...(model.startsWith('claude-haiku')
+          ? { thinking: { type: 'disabled' as const } }
+          : { output_config: { effort: 'low' as const } }),
+      },
+      { signal: request.signal },
+    );
+    stream.on('text', (delta) => onText(delta));
+    try {
+      const message = await stream.finalMessage();
+      const usage = toUsage(message.usage);
+      if (message.stop_reason === 'refusal') {
+        throw new LlmError('REFUSED', 'declined', usage, message.model);
+      }
+      const text = message.content
+        .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+        .join('');
+      return {
+        text,
+        model: message.model,
+        usage,
+        stop: message.stop_reason === 'max_tokens' ? 'max_tokens' : 'end',
+      };
+    } catch (err) {
+      const error = toLlmError(err);
+      // Stopped early: input tokens are known from the first event, the output
+      // count only arrives at the end, so the logged cost is a lower bound.
+      const partial = stream.currentMessage;
+      throw new LlmError(
+        error.kind,
+        error.message,
+        error.usage ?? (partial ? toUsage(partial.usage) : undefined),
+        error.model ?? partial?.model,
+      );
+    }
+  }
 }
 
-function toUsage(usage: Anthropic.Beta.BetaUsage): LlmUsage {
+interface ApiUsage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_creation_input_tokens?: number | null;
+  cache_read_input_tokens?: number | null;
+}
+
+function toUsage(usage: ApiUsage): LlmUsage {
   return {
     inputTokens: usage.input_tokens,
     outputTokens: usage.output_tokens,

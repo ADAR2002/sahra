@@ -28,6 +28,7 @@ import {
   voteCastPayloadSchema,
 } from '@sahra/shared';
 import { randomInt, randomUUID } from 'node:crypto';
+import { CommentaryService } from '../commentary/commentary.service.js';
 import { ContentService } from '../content/content.service.js';
 import { ModerationService } from '../moderation/moderation.service.js';
 import type { Actor, RoomEffect, RoomEvent, RoomState } from '../game/room.state.js';
@@ -58,6 +59,7 @@ export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeAp
     private readonly rooms: RoomsService,
     private readonly content: ContentService,
     private readonly moderation: ModerationService,
+    private readonly commentary: CommentaryService,
   ) {}
 
   // ── connection lifecycle ────────────────────────────────────────────────
@@ -119,6 +121,9 @@ export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeAp
       );
       await this.attach(socket, { roomCode, role: 'host' });
       this.publish(result);
+      // A reloaded host screen gets the AI host's last line back.
+      const line = await this.commentary.latest(roomCode);
+      if (line) socket.emit('commentary:line', line);
       return view(result.state);
     });
   }
@@ -338,7 +343,7 @@ export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeAp
    */
   private publish(result: DispatchSuccess): void {
     // Effects first: a kicked socket leaves the channel before the broadcast.
-    result.effects.forEach((effect) => this.runEffect(effect));
+    result.effects.forEach((effect) => this.runEffect(effect, result.state.code));
     if (!result.changed) return;
     const { state } = result;
     this.server.to(channel(state.code)).emit('room:state', view(state));
@@ -349,8 +354,17 @@ export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeAp
     }
   }
 
-  private runEffect(effect: RoomEffect): void {
+  private runEffect(effect: RoomEffect, roomCode: string): void {
     switch (effect.type) {
+      case 'COMMENTARY': {
+        // Runs alongside the game: phases keep their timers, whatever the model does.
+        void this.commentary
+          .speak(roomCode, effect.facts, (line) =>
+            this.server.to(channel(roomCode)).emit('commentary:line', line),
+          )
+          .catch((err: unknown) => this.logger.error('host line failed', err));
+        return;
+      }
       case 'END_SESSION': {
         // Single-instance lookup. With several servers this would go through the adapter.
         const target = this.server.sockets.sockets.get(effect.socketId);

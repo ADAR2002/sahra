@@ -24,7 +24,10 @@ import { UsageLog } from './usage-log.js';
             return null;
           case 'mock':
             logger.log('LLM: mock (offline fake)');
-            return createMockLlm();
+            // A readable pace in dev, so the host screen visibly "types"; instant in tests.
+            return createMockLlm({
+              chunkDelayMs: config.get('NODE_ENV', { infer: true }) === 'test' ? 1 : 120,
+            });
           case 'anthropic': {
             const model = config.get('LLM_MODEL', { infer: true });
             logger.log(`LLM: anthropic (${model})`);

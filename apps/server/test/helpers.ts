@@ -6,6 +6,7 @@ import {
   type ClientToServerEvents,
   type IntentName,
   type IntentPayload,
+  type CommentaryLine,
   type IntentResponse,
   type RoomView,
   sendIntent,
@@ -78,6 +79,8 @@ export class TestClient {
   /** Every snapshot received, oldest first: lets tests inspect phases they raced past. */
   readonly history: RoomView[] = [];
   endedReason: SessionEndReason | null = null;
+  /** Every AI host update received (lines are re-sent whole as they grow). */
+  readonly lines: CommentaryLine[] = [];
 
   private constructor(url: string) {
     this.socket = io(url, { transports: ['websocket'], forceNew: true, reconnection: false });
@@ -87,6 +90,7 @@ export class TestClient {
     });
     this.socket.on('me:state', (me) => (this.me = me));
     this.socket.on('session:ended', ({ reason }) => (this.endedReason = reason));
+    this.socket.on('commentary:line', (line) => this.lines.push(line));
   }
 
   static async connect(url: string): Promise<TestClient> {

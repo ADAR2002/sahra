@@ -5,6 +5,7 @@ import {
   LlmError,
   type LlmErrorKind,
   type LlmProvider,
+  type LlmStreamResult,
   NO_USAGE,
 } from './llm.types.js';
 import { type PromptKey, loadPrompt } from './prompt-registry.js';
@@ -23,6 +24,22 @@ export interface LlmTask<T> {
   scope: string;
   maxTokens?: number;
   timeoutMs?: number;
+}
+
+export interface LlmStreamTask {
+  promptKey: PromptKey;
+  user: string;
+  input: unknown;
+  scope: string;
+  maxTokens: number;
+  /** Overrides the provider's default model. */
+  model?: string;
+  /** No text at all by then: give up (TIMEOUT). */
+  firstTextMs: number;
+  /** Not finished by then: give up (TIMEOUT). */
+  totalMs: number;
+  /** The caller's own stop button. Aborting ends the call with CANCELLED. */
+  signal?: AbortSignal;
 }
 
 /** Retrying these may help: the model is random, the network is flaky. */
@@ -107,6 +124,87 @@ export class LlmService {
       if (!retry) break;
     }
     throw lastError;
+  }
+
+  /**
+   * Live text, passed to `onText` as it arrives. Unlike run(): no retry (by the
+   * time a retry answered, the moment would be over), and two clocks: one for
+   * the first word, one for the whole reply. Any stop aborts the request, so
+   * the model stops writing (and billing) too.
+   */
+  async stream(task: LlmStreamTask, onText: (delta: string) => void): Promise<LlmStreamResult> {
+    const provider = this.provider;
+    if (!provider) throw new LlmError('API', 'LLM is off (LLM_PROVIDER=off)');
+
+    const abort = new AbortController();
+    // The first reason to stop wins; the provider's own error is just its echo.
+    // (An object, because TypeScript can't see assignments made inside callbacks.)
+    const stopped: { reason: LlmError | null } = { reason: null };
+    const stop = (reason: LlmError) => {
+      stopped.reason ??= reason;
+      abort.abort();
+    };
+    const onCallerAbort = () => stop(new LlmError('CANCELLED', 'stopped by the caller'));
+    if (task.signal?.aborted) onCallerAbort();
+    task.signal?.addEventListener('abort', onCallerAbort, { once: true });
+    const firstTimer = setTimeout(
+      () => stop(new LlmError('TIMEOUT', `no text after ${task.firstTextMs}ms`)),
+      task.firstTextMs,
+    );
+    const totalTimer = setTimeout(
+      () => stop(new LlmError('TIMEOUT', `not finished after ${task.totalMs}ms`)),
+      task.totalMs,
+    );
+
+    const started = Date.now();
+    const record = (ok: boolean, model: string, usage = NO_USAGE) =>
+      this.usage.record({
+        scope: task.scope,
+        promptKey: task.promptKey,
+        model,
+        usage,
+        ms: Date.now() - started,
+        ok,
+      });
+
+    try {
+      const result = await withTimeout(
+        provider.stream(
+          {
+            promptKey: task.promptKey,
+            system: loadPrompt(task.promptKey),
+            user: task.user,
+            input: task.input,
+            maxTokens: task.maxTokens,
+            model: task.model,
+            signal: abort.signal,
+          },
+          (delta) => {
+            if (abort.signal.aborted) return; // too late: we already moved on
+            clearTimeout(firstTimer);
+            onText(delta);
+          },
+        ),
+        task.totalMs + 2_000,
+      );
+      if (stopped.reason) throw stopped.reason; // a provider that finished despite the abort
+      await record(true, result.model, result.usage);
+      return result;
+    } catch (err) {
+      const raw =
+        err instanceof LlmError
+          ? err
+          : new LlmError('API', err instanceof Error ? err.message : String(err));
+      const reason = stopped.reason ?? raw;
+      const error = new LlmError(reason.kind, reason.message, raw.usage, raw.model);
+      await record(false, error.model ?? 'unknown', error.usage);
+      this.logger.warn(`${task.promptKey} stream stopped (${error.kind}: ${error.message})`);
+      throw error;
+    } finally {
+      clearTimeout(firstTimer);
+      clearTimeout(totalTimer);
+      task.signal?.removeEventListener('abort', onCallerAbort);
+    }
   }
 }
 

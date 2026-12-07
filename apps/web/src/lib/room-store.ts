@@ -1,4 +1,4 @@
-import type { MeView, RoomView, SessionEndReason } from '@sahra/shared';
+import type { CommentaryLine, MeView, RoomView, SessionEndReason } from '@sahra/shared';
 import { useSyncExternalStore } from 'react';
 import { syncClock } from './clock';
 import { hostSession, playerSession } from './session';
@@ -14,9 +14,11 @@ export interface RoomSnapshot {
   /** This player's private view (phones only): their prompts, whether they may vote. */
   me: MeView | null;
   ended: SessionEndReason | null;
+  /** The AI host's latest line (host screen only shows it). */
+  line: CommentaryLine | null;
 }
 
-let snapshot: RoomSnapshot = { room: null, me: null, ended: null };
+let snapshot: RoomSnapshot = { room: null, me: null, ended: null, line: null };
 const listeners = new Set<() => void>();
 let wired = false;
 
@@ -40,6 +42,13 @@ function wireSocket(): void {
 
   socket.on('me:state', (me) => update({ me }));
 
+  socket.on('commentary:line', (line) => {
+    const current = snapshot.line;
+    // A finished line never goes back to "still typing".
+    if (current?.id === line.id && current.done && !line.done) return;
+    update({ line });
+  });
+
   socket.on('session:ended', ({ reason }) => {
     if (reason === 'REPLACED') {
       // The seat now lives in another tab/device. Don't auto-rejoin here, or the two
@@ -49,7 +58,7 @@ function wireSocket(): void {
     } else {
       playerSession.clear();
     }
-    update({ room: null, me: null, ended: reason });
+    update({ room: null, me: null, ended: reason, line: null });
   });
 }
 

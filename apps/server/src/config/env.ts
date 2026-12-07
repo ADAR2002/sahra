@@ -33,6 +33,11 @@ export const envSchema = z.object({
   LLM_MODEL: z.string().min(1).default('claude-opus-5-5'),
   /** How hard the model thinks. Writing short prompts doesn't need much. */
   LLM_EFFORT: z.enum(['low', 'medium', 'high']).default('low'),
+  /**
+   * The AI host's live lines between rounds. A small, fast model: the line is
+   * a sentence or two and must start appearing within a second or two.
+   */
+  LLM_HOST_MODEL: z.string().min(1).default('claude-haiku-5-5'),
   /** Keep at least this many AI packs ready per theme. */
   PACKS_PER_THEME: z.coerce.number().int().min(1).max(20).default(3),
 });

@@ -94,3 +94,71 @@ describe('LlmService', () => {
     expect(err.kind).toBe('API');
   });
 });
+
+describe('LlmService.stream', () => {
+  function streamSetup() {
+    const mock = new MockLlmProvider().respond('host', () => 'واحد اتنين تلاتة');
+    const { llm, usage } = llmServiceFor(mock);
+    const pieces: string[] = [];
+    const stream = (over: { firstTextMs?: number; totalMs?: number; signal?: AbortSignal } = {}) =>
+      llm.stream(
+        {
+          promptKey: 'host.v1',
+          user: 'hi',
+          input: {},
+          scope: 'host:TEST',
+          maxTokens: 100,
+          firstTextMs: over.firstTextMs ?? 1_000,
+          totalMs: over.totalMs ?? 2_000,
+          signal: over.signal,
+        },
+        (delta) => pieces.push(delta),
+      );
+    return { mock, usage, pieces, stream };
+  }
+
+  it('passes text on piece by piece and logs the call', async () => {
+    const { pieces, usage, stream } = streamSetup();
+    const result = await stream();
+    expect(result.text).toBe('واحد اتنين تلاتة');
+    expect(pieces).toEqual(['واحد ', 'اتنين ', 'تلاتة']);
+    expect(usage.records).toMatchObject([{ ok: true, promptKey: 'host.v1', scope: 'host:TEST' }]);
+  });
+
+  it('gives up with TIMEOUT when no text comes in time, and aborts the model', async () => {
+    const { mock, usage, stream } = streamSetup();
+    mock.enqueue('host', { hang: true });
+    expect((await failure(stream({ firstTextMs: 30 }))).kind).toBe('TIMEOUT');
+    expect(mock.streamCalls[0]!.signal.aborted).toBe(true);
+    expect(usage.records).toMatchObject([{ ok: false }]);
+  });
+
+  it('gives up with TIMEOUT when the whole reply takes too long', async () => {
+    const { mock, pieces, stream } = streamSetup();
+    mock.enqueue('host', { data: 'كلمة '.repeat(50), chunkDelayMs: 20 });
+    const err = await failure(stream({ firstTextMs: 500, totalMs: 120 }));
+    expect(err.kind).toBe('TIMEOUT');
+    expect(err.message).toMatch(/not finished/);
+    expect(pieces.length).toBeGreaterThan(0);
+    expect(pieces.length).toBeLessThan(50);
+  });
+
+  it('ends with CANCELLED when the caller stops it, and passes on nothing after', async () => {
+    const { mock, pieces, stream } = streamSetup();
+    mock.enqueue('host', { data: 'كلمة '.repeat(50), chunkDelayMs: 5 });
+    const stop = new AbortController();
+    const pending = stream({ signal: stop.signal });
+    await new Promise((r) => setTimeout(r, 30));
+    stop.abort();
+    const seen = pieces.length;
+    expect((await failure(pending)).kind).toBe('CANCELLED');
+    expect(pieces.length).toBe(seen);
+  });
+
+  it('never retries (the moment would be over)', async () => {
+    const { mock, stream } = streamSetup();
+    mock.enqueue('host', { error: 'INVALID' });
+    expect((await failure(stream())).kind).toBe('INVALID');
+    expect(mock.streamCalls).toHaveLength(1);
+  });
+});

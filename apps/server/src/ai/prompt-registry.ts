@@ -17,6 +17,7 @@ export const ACTIVE_PROMPTS = {
   moderator: 'moderator.v1',
   triviaWriter: 'trivia-writer.v1',
   triviaChecker: 'trivia-checker.v1',
+  host: 'host.v1',
 } as const;
 
 export type PromptKey = (typeof ACTIVE_PROMPTS)[keyof typeof ACTIVE_PROMPTS];

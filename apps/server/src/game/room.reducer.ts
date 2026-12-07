@@ -1,4 +1,5 @@
 import { MAX_PLAYERS } from '@sahra/shared';
+import { commentaryEffects } from './commentary.js';
 import { applyGameEvent, isHostOrVip, settleAfterConnectionChange } from './flow.js';
 import { type GameError, gameError } from './room.errors.js';
 import {
@@ -103,7 +104,8 @@ export function reduce(state: RoomState, event: RoomEvent, ctx: RoomContext): Re
       const player = state.players.find((p) => p.socketId === event.socketId);
       if (!player) return unchanged(state);
       // If we were only waiting for this player, the phase can move on now.
-      return done(settle(updatePlayer(state, player.id, { socketId: null }), ctx), ctx);
+      const next = settle(updatePlayer(state, player.id, { socketId: null }), ctx);
+      return done(next, ctx, commentaryEffects(state, next));
     }
 
     case 'PLAYER_LEFT': {
@@ -143,7 +145,7 @@ export function reduce(state: RoomState, event: RoomEvent, ctx: RoomContext): Re
       const draft = structuredClone(state);
       const result = applyGameEvent(draft, event, ctx);
       if (!result.ok) return { ok: false, error: result.error };
-      return result.changed ? done(draft, ctx) : unchanged(state);
+      return result.changed ? done(draft, ctx, commentaryEffects(state, draft)) : unchanged(state);
     }
   }
 }

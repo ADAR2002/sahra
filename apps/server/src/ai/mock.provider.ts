@@ -1,21 +1,30 @@
+import type { CommentaryFacts } from '../game/commentary.js';
 import {
   LlmError,
   type LlmErrorKind,
   type LlmProvider,
   type LlmRequest,
   type LlmResponse,
+  type LlmStreamRequest,
+  type LlmStreamResult,
 } from './llm.types.js';
 
 const USAGE = { inputTokens: 1000, outputTokens: 500, cacheWriteTokens: 0, cacheReadTokens: 0 };
 
 /** One scripted reply. Tests queue these to rehearse failures. */
 export type MockStep =
-  | { data: unknown; delayMs?: number }
+  /** For stream(): `data` is the text, sent a word at a time, `chunkDelayMs` apart. */
+  | { data: unknown; delayMs?: number; chunkDelayMs?: number }
   | { error: LlmErrorKind; delayMs?: number }
   /** Never answers: only the caller's timeout ends it. */
   | { hang: true };
 
-type Responder = (request: LlmRequest) => unknown;
+type Responder = (request: Pick<LlmRequest, 'input' | 'user' | 'promptKey'>) => unknown;
+
+export interface MockOptions {
+  /** Pause between streamed words. Tests keep it tiny; dev uses a readable pace. */
+  chunkDelayMs?: number;
+}
 
 /**
  * A fake model: deterministic, free, instant. Each prompt has a default
@@ -25,8 +34,11 @@ type Responder = (request: LlmRequest) => unknown;
 export class MockLlmProvider implements LlmProvider {
   readonly name = 'mock';
   readonly calls: LlmRequest[] = [];
+  readonly streamCalls: LlmStreamRequest[] = [];
   private readonly queues = new Map<string, MockStep[]>();
   private readonly responders = new Map<string, Responder>();
+
+  constructor(private readonly options: MockOptions = {}) {}
 
   /** promptName = the key without its version: "pack-generator", "moderator". */
   respond(promptName: string, responder: Responder): this {
@@ -58,9 +70,64 @@ export class MockLlmProvider implements LlmProvider {
     if (!responder) throw new LlmError('API', `mock has no responder for ${name}`);
     return { data: responder(request), model: 'mock', usage: USAGE };
   }
+
+  async stream(
+    request: LlmStreamRequest,
+    onText: (delta: string) => void,
+  ): Promise<LlmStreamResult> {
+    this.streamCalls.push(request);
+    const name = request.promptKey.replace(/\.v\d+$/, '');
+    const step = this.queues.get(name)?.shift();
+    const { signal } = request;
+
+    if (step && 'hang' in step) {
+      await sleepUnless(24 * 60 * 60 * 1000, signal); // only an abort ends it
+      throw new LlmError('TIMEOUT', 'mock hung');
+    }
+    await sleepUnless(step?.delayMs ?? 1, signal);
+    if (step && 'error' in step) {
+      throw new LlmError(step.error, `mock ${step.error}`, USAGE, 'mock');
+    }
+
+    let text: string;
+    if (step && 'data' in step) {
+      text = String(step.data);
+    } else {
+      const responder = this.responders.get(name);
+      if (!responder) throw new LlmError('API', `mock has no responder for ${name}`);
+      text = String(responder(request));
+    }
+    const chunkDelayMs =
+      (step && 'chunkDelayMs' in step ? step.chunkDelayMs : undefined) ??
+      this.options.chunkDelayMs ??
+      1;
+    // A word and the space after it, like the small pieces a real model sends.
+    for (const piece of text.match(/\S+\s*/g) ?? []) {
+      await sleepUnless(chunkDelayMs, signal);
+      onText(piece);
+    }
+    return { text, model: 'mock', usage: USAGE, stop: 'end' };
+  }
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Like sleep, but an abort ends it at once with CANCELLED, as a real stream would. */
+function sleepUnless(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const cancelled = () => new LlmError('CANCELLED', 'mock stream aborted', USAGE, 'mock');
+    if (signal.aborted) return reject(cancelled());
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(cancelled());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 /** Text containing this marker is rejected by the mock moderator. */
 export const MOCK_FLAG = '[[flag]]';
@@ -70,10 +137,17 @@ export const MOCK_FLAG = '[[flag]]';
  * runs offline (LLM_PROVIDER=mock). Its prompts are labelled "تجريبي" so
  * nobody mistakes them for real content.
  */
-export function createMockLlm(): MockLlmProvider {
+export function createMockLlm(options: MockOptions = {}): MockLlmProvider {
   // Numbered across calls, so every pack is new (the generator drops repeats).
   let next = 1;
-  return new MockLlmProvider()
+  return new MockLlmProvider(options)
+    .respond('host', (request) => {
+      const { facts } = request.input as { facts: CommentaryFacts };
+      const leaders = facts.standings.filter((s) => s.rank === 1).map((s) => s.name);
+      return facts.moment === 'GAME_OVER'
+        ? `تجريبي: خلصت السهرة، ومبروك يا ${leaders.join(' و')}! 👑`
+        : `تجريبي: بعد الجولة ${facts.round}، ${leaders.join(' و')} بالصدارة! 🚀 مين رح يلحق؟`;
+    })
     .respond('pack-generator', (request) => {
       const { themeTitle, count } = request.input as { themeTitle: string; count: number };
       return {

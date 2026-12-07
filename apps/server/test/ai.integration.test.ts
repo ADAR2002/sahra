@@ -4,7 +4,7 @@ import type { MockLlmProvider } from '../src/ai/mock.provider.js';
 import { ContentService } from '../src/content/content.service.js';
 import { PackStore } from '../src/content/pack-store.js';
 import { RoomStore } from '../src/rooms/room.store.js';
-import { startServer, TestClient, type TestServer } from './helpers.js';
+import { startServer, TestClient, type TestServer, waitUntil } from './helpers.js';
 
 /**
  * AI packs over real sockets and Redis, with the mock model (free, offline).
@@ -46,11 +46,21 @@ function suite(llm: 'off' | 'mock') {
       assert((await phone.send('room:join', { roomCode: created.data.room.code, nickname })).ok);
       phones.push(phone);
     }
-    return { host, phones, code: created.data.room.code };
+    return { host, phones, code: created.data.room.code, hostToken: created.data.hostToken };
+  }
+
+  /** Plays a whole game with nobody answering, and returns the host's finished lines. */
+  async function playSilentGame(host: TestClient) {
+    assert((await host.send('game:start', {})).ok);
+    await host.waitForRoom((r) => r.phase === 'GAME_OVER', 15_000);
+    await waitUntil(() => host.lines.filter((l) => l.done).length === 4, 5_000);
+    return host.lines.filter((l) => l.done);
   }
 
   return {
     setup,
+    connect,
+    playSilentGame,
     content: () => server.app.get(ContentService),
     store: () => server.app.get(PackStore),
     mock: () => server.app.get<symbol, MockLlmProvider>(LLM_PROVIDER),
@@ -139,6 +149,47 @@ describe('AI packs (integration, mock model)', () => {
   });
 });
 
+describe('AI host «الحكواتي» (integration, mock model)', () => {
+  const t = suite('mock');
+
+  it('streams a line after each round and one at game over, to the host screen', async () => {
+    const { host } = await t.setup();
+    const done = await t.playSilentGame(host);
+    expect(done.map((l) => `${l.moment}:${l.round}:${l.source}`).sort()).toEqual([
+      'GAME_OVER:3:ai',
+      'ROUND_END:1:ai',
+      'ROUND_END:2:ai',
+      'ROUND_END:3:ai',
+    ]);
+    // Streamed: the screen saw the line grow before it was done.
+    const first = done.find((l) => l.round === 1)!;
+    const growing = host.lines.filter((l) => l.id === first.id && !l.done).map((l) => l.text);
+    expect(growing[0]).toBe('');
+    expect(growing.length).toBeGreaterThan(2);
+    expect(first.text.startsWith(growing.at(-1)!)).toBe(true);
+    expect(first.text).toContain('تجريبي');
+  }, 20_000);
+
+  it('a reloaded host screen gets the last line back', async () => {
+    const { host, code, hostToken } = await t.setup();
+    const done = await t.playSilentGame(host);
+    const last = done.find((l) => l.moment === 'GAME_OVER')!;
+
+    host.disconnect();
+    const screen = await t.connect();
+    assert((await screen.send('host:rejoin', { roomCode: code, hostToken })).ok);
+    await waitUntil(() => screen.lines.length > 0);
+    expect(screen.lines).toEqual([last]);
+  }, 20_000);
+
+  it('a failing model never stalls the game: the host says a ready-made line', async () => {
+    t.mock().enqueue('host', { error: 'API' }, { hang: true });
+    const { host } = await t.setup();
+    const done = await t.playSilentGame(host);
+    expect(done.filter((l) => l.source === 'fallback')).toHaveLength(2);
+  }, 20_000);
+});
+
 describe('AI packs off (integration)', () => {
   const t = suite('off');
 
@@ -150,4 +201,12 @@ describe('AI packs off (integration)', () => {
     expect(room.game?.pack.source).toBe('static');
     expect(await t.store().count('kitchen')).toBe(0);
   });
+
+  it('the host still speaks, with ready-made lines', async () => {
+    const { host } = await t.setup();
+    const done = await t.playSilentGame(host);
+    expect(done.every((l) => l.source === 'fallback')).toBe(true);
+    // No "thinking…" step without a model: each line arrives finished.
+    expect(host.lines).toHaveLength(4);
+  }, 20_000);
 });

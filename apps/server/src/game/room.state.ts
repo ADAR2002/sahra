@@ -1,6 +1,7 @@
 import type { RoomPhase, SessionEndReason, ThemeChoice } from '@sahra/shared';
 import type { PackSource } from '@sahra/shared';
 import type { PromptCard, PromptPack, TriviaCard, TriviaPack } from './content.js';
+import type { CommentaryFacts } from './commentary.js';
 import type { MatchupResult } from './scoring.js';
 import type { Timings } from './timings.js';
 
@@ -144,7 +145,10 @@ export type RoomEvent =
  * Side effects the reducer *asks for* but doesn't perform (it does no I/O).
  * The gateway carries them out. "Functional core, imperative shell."
  */
-export type RoomEffect = { type: 'END_SESSION'; socketId: string; reason: SessionEndReason };
+export type RoomEffect =
+  | { type: 'END_SESSION'; socketId: string; reason: SessionEndReason }
+  /** Time for the AI host to say something about the game so far. */
+  | { type: 'COMMENTARY'; facts: CommentaryFacts };
 
 export interface RoomContext {
   now: number;

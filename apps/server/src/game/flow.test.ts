@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { startEvent } from '../../test/game-fixtures.js';
 import { createRoom, reduce, type ReduceResult } from './room.reducer.js';
-import type { RoomEvent, RoomState } from './room.state.js';
+import type { CommentaryFacts } from './commentary.js';
+import type { RoomEffect, RoomEvent, RoomState } from './room.state.js';
 import { toMeView, toRoomView } from './room.view.js';
 import { LIAR_POINTS } from './rules.js';
 import { DEFAULT_TIMINGS as T } from './timings.js';
@@ -16,6 +17,8 @@ const HOST = { role: 'host' } as const;
 interface World {
   state: RoomState;
   now: number;
+  /** Every effect the reducer asked for, in order. */
+  effects: RoomEffect[];
 }
 
 function newWorld(ids: string[], seed = 42): World {
@@ -32,7 +35,7 @@ function newWorld(ids: string[], seed = 42): World {
       ),
     ).state;
   }
-  const world = { state, now: START };
+  const world: World = { state, now: START, effects: [] };
   send(world, startEvent(HOST, seed));
   return world;
 }
@@ -43,13 +46,16 @@ function ok(result: ReduceResult) {
 }
 
 function send(w: World, event: RoomEvent): void {
-  w.state = ok(reduce(w.state, event, { now: w.now })).state;
+  const r = ok(reduce(w.state, event, { now: w.now }));
+  w.state = r.state;
+  w.effects.push(...r.effects);
 }
 
 function attempt(w: World, event: RoomEvent): string | null {
   const r = reduce(w.state, event, { now: w.now });
   if (!r.ok) return r.error.code;
   w.state = r.state;
+  w.effects.push(...r.effects);
   return null;
 }
 
@@ -526,5 +532,106 @@ describe('what clients get to see', () => {
       canVote: true,
       myVote: null,
     });
+  });
+});
+
+describe('AI host moments (COMMENTARY effects)', () => {
+  const spoken = (w: World): CommentaryFacts[] =>
+    w.effects.flatMap((e) => (e.type === 'COMMENTARY' ? [e.facts] : []));
+
+  /** Plays until `phase`, answering and voting for everyone. */
+  function playUntil(w: World, stop: (w: World) => boolean): void {
+    for (let guard = 0; guard < 200 && !stop(w); guard++) {
+      switch (w.state.phase) {
+        case 'ANSWERING':
+          for (const p of w.state.players) answer(w, p.id);
+          break;
+        case 'VOTING':
+          voteAll(w);
+          break;
+        default:
+          tick(w);
+      }
+    }
+  }
+
+  it('speaks 4 times a game: at the last reveal of each round, then at game over', () => {
+    const w = newWorld(['a', 'b', 'c', 'd']);
+    playToEnd(w);
+    expect(spoken(w).map((f) => `${f.moment}:${f.round}:${f.roundKind}`)).toEqual([
+      'ROUND_END:1:PAIRS',
+      'ROUND_END:2:LIAR',
+      'ROUND_END:3:FINAL',
+      'GAME_OVER:3:FINAL',
+    ]);
+  });
+
+  it('fires when the last reveal starts, with the round already fully scored', () => {
+    const w = newWorld(['a', 'b', 'c', 'd']);
+    playUntil(w, () => spoken(w).length > 0);
+    const game = w.state.game!;
+    expect(w.state.phase).toBe('MATCHUP_REVEAL');
+    expect(game.matchupIndex).toBe(game.matchups.length - 1);
+
+    const facts = spoken(w)[0]!;
+    const byName = Object.fromEntries(facts.standings.map((s) => [s.name, s]));
+    for (const p of w.state.players) {
+      expect(byName[p.nickname]?.score).toBe(p.score);
+      expect(byName[p.nickname]?.roundPoints).toBe(game.roundPoints[p.id] ?? 0);
+    }
+    tick(w); // → ROUND_RESULTS: same scores, and no second line
+    expect(w.state.phase).toBe('ROUND_RESULTS');
+    expect(spoken(w)).toHaveLength(1);
+  });
+
+  it('ranks best first and lets ties share a place', () => {
+    const w = newWorld(['a', 'b', 'c']);
+    playUntil(w, () => spoken(w).length > 0);
+    const { standings } = spoken(w)[0]!;
+    for (let i = 1; i < standings.length; i++) {
+      expect(standings[i - 1]!.score).toBeGreaterThanOrEqual(standings[i]!.score);
+    }
+    for (const s of standings) {
+      expect(s.rank).toBe(1 + standings.filter((o) => o.score > s.score).length);
+    }
+  });
+
+  it('does not repeat when someone drops or rejoins during the last reveal', () => {
+    const w = newWorld(['a', 'b', 'c']);
+    playUntil(w, () => spoken(w).length > 0);
+    disconnect(w, 'a');
+    send(w, { type: 'PLAYER_REJOINED', playerId: 'a', tokenHash: 'a', socketId: 's-a2' });
+    expect(spoken(w)).toHaveLength(1);
+  });
+
+  it('LIAR: counts who found the truth, and highlights the best fake, never the truth', () => {
+    const w = newWorld(['a', 'b', 'c']);
+    playUntil(w, () => spoken(w).length === 2);
+    const facts = spoken(w)[1]!;
+    expect(facts.roundKind).toBe('LIAR');
+    const game = w.state.game!;
+    const picks = game.matchups.reduce((n, m) => n + Object.keys(m.votes).length, 0);
+    expect(facts.truthFound?.picks).toBe(picks);
+
+    const truths = game.matchups.flatMap((m) =>
+      m.answers.filter((a) => a.kind !== 'PLAYER').map((a) => a.text),
+    );
+    if (facts.highlight) expect(truths).not.toContain(facts.highlight.answer);
+  });
+
+  it('still speaks when a round had nothing to reveal (nobody answered)', () => {
+    const w = newWorld(['a', 'b', 'c']);
+    tick(w); // intro → answering
+    tick(w); // answering ends with no answers
+    playUntil(w, () => w.state.phase === 'ROUND_RESULTS');
+    expect(spoken(w).map((f) => f.moment)).toEqual(['ROUND_END']);
+    expect(spoken(w)[0]!.highlight).toBeNull();
+  });
+
+  it('tells the model only public things: no tokens, no socket ids', () => {
+    const w = newWorld(['a', 'b', 'c']);
+    playToEnd(w);
+    const json = JSON.stringify(spoken(w));
+    expect(json).not.toMatch(/tokenHash|socketId|"s-/);
   });
 });

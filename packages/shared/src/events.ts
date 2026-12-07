@@ -1,4 +1,5 @@
 import type { Ack } from './ack.js';
+import type { CommentaryLine } from './commentary.js';
 import type { RoomThemePayload } from './content.js';
 import type { MeView, RoomView, SessionEndReason } from './room.js';
 import type {
@@ -63,6 +64,8 @@ export interface ServerToClientEvents {
   'session:ended': (payload: { reason: SessionEndReason }) => void;
   /** This player's private view (their prompts, whether they may vote). Sent only to them. */
   'me:state': (me: MeView) => void;
+  /** The AI host's latest line (host screen). Re-sent whole as it streams in. */
+  'commentary:line': (line: CommentaryLine) => void;
 }
 
 /** Who a socket is, set by the server after a successful create/join/rejoin. */

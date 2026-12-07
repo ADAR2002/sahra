@@ -5,6 +5,7 @@ import { restartGame } from '../../lib/room-actions';
 import { Countdown } from '../Countdown';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { PromptText } from '../PromptText';
+import { HostCommentary } from './HostCommentary';
 import { MEDALS, playerById, ranked, roundEmoji, roundHint, roundTitle } from './game-utils';
 
 /** The shared screen during a game: one view per phase. */
@@ -19,7 +20,8 @@ export function HostGame({ room }: { room: RoomView }) {
           <p className="text-3xl text-indigo-300">{roundEmoji(game)}</p>
           <h1 className="text-8xl font-extrabold">{roundTitle(game)}</h1>
           <p className="text-3xl text-indigo-200">{roundHint(game)}</p>
-          <PackBadge pack={game.pack} />
+          {/* The prompt pack's name; the LIAR round plays trivia, not this pack. */}
+          {game.roundKind !== 'LIAR' && <PackBadge pack={game.pack} />}
           {game.multiplier > 1 && (
             <p className="rounded-full bg-amber-400 px-8 py-2 text-4xl font-extrabold text-indigo-950">
               النقاط ×{game.multiplier}
@@ -73,6 +75,7 @@ export function HostGame({ room }: { room: RoomView }) {
       return (
         <Stage>
           <h1 className="text-6xl font-extrabold">نتايج {roundTitle(game).replace('!', '')}</h1>
+          <HostCommentary moment="ROUND_END" round={game.round} />
           <Scoreboard room={room} />
         </Stage>
       );
@@ -322,6 +325,7 @@ function GameOver({ room }: { room: RoomView }) {
         ))}
       </div>
       <p className="text-3xl text-amber-300">{top.length > 1 ? 'أبطال السهرة!' : 'بطل السهرة!'}</p>
+      {room.game && <HostCommentary moment="GAME_OVER" round={room.game.round} />}
       <Scoreboard room={room} />
       <button
         type="button"

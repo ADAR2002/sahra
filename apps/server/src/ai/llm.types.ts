@@ -8,6 +8,12 @@ import type { z } from 'zod';
 export interface LlmProvider {
   readonly name: string;
   complete(request: LlmRequest): Promise<LlmResponse>;
+  /**
+   * Plain text, passed to `onText` piece by piece as the model writes it.
+   * Resolves with the whole reply; rejects with an LlmError (also when
+   * `request.signal` aborts it).
+   */
+  stream(request: LlmStreamRequest, onText: (delta: string) => void): Promise<LlmStreamResult>;
 }
 
 export const LLM_PROVIDER = Symbol('LLM_PROVIDER');
@@ -26,6 +32,27 @@ export interface LlmRequest {
   input: unknown;
   maxTokens: number;
   timeoutMs: number;
+}
+
+export interface LlmStreamRequest {
+  promptKey: string;
+  system: string;
+  user: string;
+  /** Structured copy of what's in `user`. Only fakes read it. */
+  input: unknown;
+  maxTokens: number;
+  /** Overrides the provider's default model, e.g. a faster one for live lines. */
+  model?: string;
+  /** Aborting stops the model at once (and stops the billing). */
+  signal: AbortSignal;
+}
+
+export interface LlmStreamResult {
+  text: string;
+  model: string;
+  usage: LlmUsage;
+  /** 'max_tokens' = the reply was cut off by the token limit. */
+  stop: 'end' | 'max_tokens';
 }
 
 export interface LlmResponse {
@@ -51,7 +78,9 @@ export type LlmErrorKind =
   /** Answered, but not in the shape or quality we need. */
   | 'INVALID'
   /** Network, auth, rate limit, server error. */
-  | 'API';
+  | 'API'
+  /** We stopped it ourselves (e.g. a streamed reply tripped the word filter). */
+  | 'CANCELLED';
 
 export class LlmError extends Error {
   constructor(
