@@ -9,6 +9,8 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
     // Integration tests boot a real server + Redis; give them a bit more room.
+    // Booting Nest in beforeAll can be slow on a cold machine (first run after a reboot).
     testTimeout: 10_000,
+    hookTimeout: 30_000,
   },
 });

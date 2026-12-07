@@ -4,10 +4,12 @@ import { validateEnv } from './config/env.js';
 import { GameGateway } from './gateway/game.gateway.js';
 import { HealthController } from './health/health.controller.js';
 import { RedisModule } from './redis/redis.module.js';
+import { RoomStore } from './rooms/room.store.js';
+import { RoomsService } from './rooms/rooms.service.js';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }), RedisModule],
   controllers: [HealthController],
-  providers: [GameGateway],
+  providers: [RoomStore, RoomsService, GameGateway],
 })
 export class AppModule {}

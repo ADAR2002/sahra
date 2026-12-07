@@ -1,0 +1,175 @@
+import { MAX_PLAYERS, MIN_PLAYERS } from '@sahra/shared';
+import { type GameError, gameError } from './room.errors.js';
+import type {
+  Actor,
+  PlayerState,
+  RoomContext,
+  RoomEffect,
+  RoomEvent,
+  RoomState,
+} from './room.state.js';
+
+export type ReduceResult =
+  { ok: true; state: RoomState; effects: RoomEffect[] } | { ok: false; error: GameError };
+
+export interface CreateRoomInput {
+  code: string;
+  hostTokenHash: string;
+  hostSocketId: string;
+}
+
+export function createRoom(input: CreateRoomInput, ctx: RoomContext): RoomState {
+  return {
+    code: input.code,
+    phase: 'LOBBY',
+    players: [],
+    vipId: null,
+    hostTokenHash: input.hostTokenHash,
+    hostSocketId: input.hostSocketId,
+    createdAt: ctx.now,
+    updatedAt: ctx.now,
+    version: 1,
+  };
+}
+
+/**
+ * The whole room rulebook: (state, event) => new state. Pure: no I/O, no clock,
+ * no randomness (ids and time come in via the event and ctx). Never mutates `state`.
+ *
+ * If nothing changed, the SAME state object is returned, so callers can skip
+ * the Redis write and the broadcast with a cheap `next === prev` check.
+ */
+export function reduce(state: RoomState, event: RoomEvent, ctx: RoomContext): ReduceResult {
+  switch (event.type) {
+    case 'PLAYER_JOINED': {
+      if (state.phase !== 'LOBBY') return err('GAME_ALREADY_STARTED', 'Game already started');
+      if (state.players.length >= MAX_PLAYERS) return err('ROOM_FULL', 'Room is full');
+      const wanted = normalizeName(event.nickname);
+      if (state.players.some((p) => normalizeName(p.nickname) === wanted)) {
+        return err('NAME_TAKEN', 'Nickname already taken');
+      }
+      const player: PlayerState = {
+        id: event.playerId,
+        nickname: event.nickname,
+        color: firstFreeColor(state.players),
+        tokenHash: event.tokenHash,
+        socketId: event.socketId,
+        joinedAt: ctx.now,
+      };
+      return done(
+        { ...state, players: [...state.players, player], vipId: state.vipId ?? player.id },
+        ctx,
+      );
+    }
+
+    case 'PLAYER_REJOINED': {
+      const player = state.players.find((p) => p.id === event.playerId);
+      // Same error for "no such player" and "wrong token": don't tell a guesser which it was.
+      // Comparing hashes (not raw tokens) also makes a timing attack pointless.
+      if (!player || player.tokenHash !== event.tokenHash) {
+        return err('INVALID_SESSION', 'Unknown player or wrong token');
+      }
+      if (player.socketId === event.socketId) return unchanged(state);
+      const effects: RoomEffect[] = player.socketId
+        ? [{ type: 'END_SESSION', socketId: player.socketId, reason: 'REPLACED' }]
+        : [];
+      return done(updatePlayer(state, player.id, { socketId: event.socketId }), ctx, effects);
+    }
+
+    case 'HOST_REJOINED': {
+      if (state.hostTokenHash !== event.tokenHash) {
+        return err('INVALID_SESSION', 'Wrong host token');
+      }
+      if (state.hostSocketId === event.socketId) return unchanged(state);
+      const effects: RoomEffect[] = state.hostSocketId
+        ? [{ type: 'END_SESSION', socketId: state.hostSocketId, reason: 'REPLACED' }]
+        : [];
+      return done({ ...state, hostSocketId: event.socketId }, ctx, effects);
+    }
+
+    case 'SOCKET_DISCONNECTED': {
+      // Only the socket that CURRENTLY holds a seat can mark it offline. A late
+      // disconnect from a replaced socket (old tab) must not kick the new one offline.
+      if (state.hostSocketId === event.socketId) {
+        return done({ ...state, hostSocketId: null }, ctx);
+      }
+      const player = state.players.find((p) => p.socketId === event.socketId);
+      if (!player) return unchanged(state);
+      return done(updatePlayer(state, player.id, { socketId: null }), ctx);
+    }
+
+    case 'PLAYER_LEFT': {
+      if (state.phase !== 'LOBBY') return err('NOT_ALLOWED', 'Can only leave from the lobby');
+      if (!state.players.some((p) => p.id === event.playerId)) {
+        return err('NOT_IN_ROOM', 'Player not in room');
+      }
+      return done(removePlayer(state, event.playerId), ctx);
+    }
+
+    case 'PLAYER_KICKED': {
+      if (event.actor.role !== 'host') return err('NOT_ALLOWED', 'Only the host can kick');
+      if (state.phase !== 'LOBBY') return err('NOT_ALLOWED', 'Can only kick in the lobby');
+      const target = state.players.find((p) => p.id === event.playerId);
+      if (!target) return err('NOT_IN_ROOM', 'Player not in room');
+      const effects: RoomEffect[] = target.socketId
+        ? [{ type: 'END_SESSION', socketId: target.socketId, reason: 'KICKED' }]
+        : [];
+      return done(removePlayer(state, target.id), ctx, effects);
+    }
+
+    case 'GAME_STARTED': {
+      if (!canStart(state, event.actor))
+        return err('NOT_ALLOWED', 'Only the host or VIP can start');
+      if (state.phase !== 'LOBBY') return err('GAME_ALREADY_STARTED', 'Game already started');
+      const connected = state.players.filter((p) => p.socketId !== null).length;
+      if (connected < MIN_PLAYERS) {
+        return err('NOT_ENOUGH_PLAYERS', `Need at least ${MIN_PLAYERS} connected players`);
+      }
+      return done({ ...state, phase: 'ROUND_INTRO' }, ctx);
+    }
+  }
+}
+
+// ── helpers ────────────────────────────────────────────────────────────────
+
+function done(next: RoomState, ctx: RoomContext, effects: RoomEffect[] = []): ReduceResult {
+  return { ok: true, state: { ...next, updatedAt: ctx.now, version: next.version + 1 }, effects };
+}
+
+function unchanged(state: RoomState): ReduceResult {
+  return { ok: true, state, effects: [] };
+}
+
+function err(code: GameError['code'], message: string): ReduceResult {
+  return { ok: false, error: gameError(code, message) };
+}
+
+function canStart(state: RoomState, actor: Actor): boolean {
+  return actor.role === 'host' || actor.playerId === state.vipId;
+}
+
+/** Case-insensitive comparison so "Sami" and "sami" can't both join. */
+export function normalizeName(name: string): string {
+  return name.toLocaleLowerCase();
+}
+
+function firstFreeColor(players: PlayerState[]): number {
+  const used = new Set(players.map((p) => p.color));
+  let color = 0;
+  while (used.has(color)) color++;
+  return color;
+}
+
+function updatePlayer(state: RoomState, id: string, patch: Partial<PlayerState>): RoomState {
+  return { ...state, players: state.players.map((p) => (p.id === id ? { ...p, ...patch } : p)) };
+}
+
+/** Removes a player; if they were VIP, the crown passes to the earliest-joined connected player. */
+function removePlayer(state: RoomState, id: string): RoomState {
+  const players = state.players.filter((p) => p.id !== id);
+  const vipId =
+    state.vipId !== id
+      ? state.vipId
+      : ((players.find((p) => p.socketId !== null) ?? players[0])?.id ?? null);
+  return { ...state, players, vipId };
+}

@@ -1,0 +1,84 @@
+import type { Ack, AckErrorCode } from '@sahra/shared';
+import { setRoom } from './room-store';
+import { hostSession, type PlayerSession, playerSession } from './session';
+import { request } from './socket';
+
+/** Errors that mean "this saved session is dead, forget it". */
+const DEAD_SESSION: AckErrorCode[] = ['INVALID_SESSION', 'ROOM_NOT_FOUND'];
+
+/**
+ * Wraps an async function so concurrent calls share one in-flight run.
+ * Needed because React StrictMode (dev) runs effects twice, and 'connect' can fire
+ * while a previous attempt is still pending. Without it: two rooms get created.
+ */
+function singleFlight<T>(fn: () => Promise<T>): () => Promise<T> {
+  let inFlight: Promise<T> | null = null;
+  return () => (inFlight ??= fn().finally(() => (inFlight = null)));
+}
+
+// ── host screen ────────────────────────────────────────────────────────────
+
+/** Get this screen a room: resume the saved one if it still exists, otherwise create one. */
+export const ensureHostRoom = singleFlight(async (): Promise<Ack<null>> => {
+  const saved = hostSession.load();
+  if (saved) {
+    const res = await request('host:rejoin', saved);
+    if (res.ok) {
+      hostSession.save(saved); // re-save so it's in THIS tab's sessionStorage too
+      setRoom(res.data);
+      return { ok: true, data: null };
+    }
+    if (!DEAD_SESSION.includes(res.error.code)) return res;
+    hostSession.clear();
+  }
+  const res = await request('room:create', {});
+  if (!res.ok) return res;
+  hostSession.save({ roomCode: res.data.room.code, hostToken: res.data.hostToken });
+  setRoom(res.data.room);
+  return { ok: true, data: null };
+});
+
+// ── phone ──────────────────────────────────────────────────────────────────
+
+export async function joinRoom(roomCode: string, nickname: string): Promise<Ack<null>> {
+  const res = await request('room:join', { roomCode, nickname });
+  if (!res.ok) return res;
+  playerSession.save({
+    roomCode: res.data.room.code,
+    playerId: res.data.playerId,
+    playerToken: res.data.playerToken,
+    nickname,
+  });
+  setRoom(res.data.room);
+  return { ok: true, data: null };
+}
+
+export async function rejoinAsPlayer(session: PlayerSession): Promise<Ack<null>> {
+  const { roomCode, playerId, playerToken } = session;
+  const res = await request('player:rejoin', { roomCode, playerId, playerToken });
+  if (!res.ok) {
+    if (DEAD_SESSION.includes(res.error.code)) playerSession.clear();
+    return res;
+  }
+  playerSession.save(session);
+  setRoom(res.data);
+  return { ok: true, data: null };
+}
+
+/** Auto-rejoin with THIS tab's saved seat (after a refresh or reconnect), if any. */
+export const resumeThisTab = singleFlight(async (): Promise<Ack<null> | null> => {
+  const session = playerSession.current();
+  return session ? rejoinAsPlayer(session) : null;
+});
+
+export async function leaveRoom(): Promise<Ack<null>> {
+  const res = await request('room:leave', {});
+  if (res.ok) {
+    playerSession.clear();
+    setRoom(null);
+  }
+  return res;
+}
+
+export const startGame = () => request('game:start', {});
+export const kickPlayer = (playerId: string) => request('room:kick', { playerId });

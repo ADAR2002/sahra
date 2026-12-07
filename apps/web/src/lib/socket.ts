@@ -1,4 +1,12 @@
-import type { ClientToServerEvents, ServerToClientEvents } from '@sahra/shared';
+import {
+  type Ack,
+  type ClientToServerEvents,
+  type IntentName,
+  type IntentPayload,
+  type IntentResponse,
+  sendIntent,
+  type ServerToClientEvents,
+} from '@sahra/shared';
 import { io, type Socket } from 'socket.io-client';
 
 // Client generics are the mirror of the server's: <Listen = server→client, Emit = client→server>.
@@ -13,4 +21,19 @@ let socket: AppSocket | undefined;
 export function getSocket(): AppSocket {
   socket ??= io();
   return socket;
+}
+
+/**
+ * Like sendIntent, but never throws: a timeout (e.g. connection dropped mid-request)
+ * becomes a normal error ack, so UI code only has one failure path to handle.
+ */
+export async function request<E extends IntentName>(
+  event: E,
+  payload: IntentPayload<E>,
+): Promise<IntentResponse<E> | Ack<never>> {
+  try {
+    return await sendIntent(getSocket(), event, payload);
+  } catch {
+    return { ok: false, error: { code: 'INTERNAL_ERROR', message: 'Request timed out' } };
+  }
 }

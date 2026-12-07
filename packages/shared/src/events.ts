@@ -1,5 +1,14 @@
 import type { Ack } from './ack.js';
-import type { PingPayload, PongPayload } from './schemas.js';
+import type { RoomView, SessionEndReason } from './room.js';
+import type {
+  EmptyPayload,
+  HostRejoinPayload,
+  JoinRoomPayload,
+  KickPayload,
+  PingPayload,
+  PlayerRejoinPayload,
+  PongPayload,
+} from './schemas.js';
 
 /**
  * The socket contract. Socket.IO's generics take these interfaces on both sides:
@@ -8,15 +17,47 @@ import type { PingPayload, PongPayload } from './schemas.js';
  * Renaming or reshaping an event here breaks the build in both apps, not at runtime.
  */
 
-/** Intents a client sends. The last parameter is the ack callback. */
-export interface ClientToServerEvents {
-  ping: (payload: PingPayload, ack: (res: Ack<PongPayload>) => void) => void;
+export interface CreateRoomResult {
+  hostToken: string;
+  room: RoomView;
 }
 
-/** Messages the server pushes. Empty for now; room/game state updates arrive in Phase 1. */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface ServerToClientEvents {}
+export interface JoinRoomResult {
+  playerId: string;
+  playerToken: string;
+  room: RoomView;
+}
 
-/** Per-socket data the server attaches after handshake (playerId, roomCode... in Phase 1). */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface SocketData {}
+/** Intents a client sends. Convention: exactly (payload, ack). */
+export interface ClientToServerEvents {
+  ping: (payload: PingPayload, ack: (res: Ack<PongPayload>) => void) => void;
+
+  // Host screen
+  'room:create': (payload: EmptyPayload, ack: (res: Ack<CreateRoomResult>) => void) => void;
+  'host:rejoin': (payload: HostRejoinPayload, ack: (res: Ack<RoomView>) => void) => void;
+  'room:kick': (payload: KickPayload, ack: (res: Ack) => void) => void;
+
+  // Phone
+  'room:join': (payload: JoinRoomPayload, ack: (res: Ack<JoinRoomResult>) => void) => void;
+  'player:rejoin': (payload: PlayerRejoinPayload, ack: (res: Ack<RoomView>) => void) => void;
+  'room:leave': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
+
+  // Host screen or VIP phone
+  'game:start': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
+}
+
+/** Messages the server pushes. */
+export interface ServerToClientEvents {
+  /** Full room snapshot, sent to everyone in the room after every change. */
+  'room:state': (room: RoomView) => void;
+  /** This socket no longer holds its seat (kicked, or the seat was opened elsewhere). */
+  'session:ended': (payload: { reason: SessionEndReason }) => void;
+}
+
+/** Who a socket is, set by the server after a successful create/join/rejoin. */
+export type SocketSession =
+  { roomCode: string; role: 'host' } | { roomCode: string; role: 'player'; playerId: string };
+
+export interface SocketData {
+  session?: SocketSession;
+}

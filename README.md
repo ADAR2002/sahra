@@ -3,7 +3,8 @@
 An Arabic (Syrian dialect), AI-powered party game for gatherings. One shared screen shows the game;
 everyone plays from their phone's browser. No installs, no accounts.
 
-> Status: **Phase 0 — project skeleton.** No gameplay yet.
+> Status: **Phase 1: rooms & lobby.** Create a room, join from phones, live lobby, reconnection,
+> start the game. Rounds come in Phase 2.
 
 ## Repo layout
 
@@ -38,18 +39,37 @@ pnpm install
 pnpm dev                      # builds shared, then runs shared (watch) + server + web in parallel
 ```
 
-Open <http://localhost:5173>. Both `/host` and `/play` show a **"متصل بالسيرفر"** badge with live
-latency once the socket connects.
+Open <http://localhost:5173/host> for the shared screen, and `/play` in other tabs for players.
 
-**Testing on real phones:** Vite listens on all interfaces. Find your PC's LAN IP (`ipconfig`), then
-on a phone on the same Wi-Fi open `http://<LAN-IP>:5173/play`. If it doesn't load, allow Node
+**Testing with several players in one browser:** each tab is its own player. The seat is kept in
+the tab's sessionStorage, so tabs don't steal each other's seat. Refreshing a tab puts it back in
+the same seat.
+
+**Testing on real phones:** Vite listens on all interfaces. Find your PC's LAN IP (`ipconfig`) and
+open the host screen at `http://<LAN-IP>:5173/host`, so the QR code points somewhere phones can
+reach (or set `VITE_PUBLIC_URL` in `apps/web/.env.local`). If phones can't load it, allow Node
 through Windows Firewall for private networks.
 
 ### Configuration
 
 The server reads `apps/server/.env` (copy from `.env.example`). All defaults work for local dev, so
 the file is optional. Every variable is validated with zod at boot (`src/config/env.ts`), and a bad
-value stops the server immediately with a clear message.
+value stops the server immediately with a clear message. The port variable is `SERVER_PORT`, not
+`PORT`: tools often set `PORT` for the web app, and the server must not grab it.
+
+## Server architecture
+
+```
+socket intent → zod validation → per-room queue → load (Redis) → reduce → save → broadcast room:state
+```
+
+- `src/game/`: the rules as a **pure state machine**: `reduce(state, event, { now }) → new state`.
+  No I/O, clock or randomness (ESLint enforces this). Unit-tested without sockets or Redis.
+- `src/rooms/`: the shell around it: Redis store (one JSON blob per room, TTL refreshed on every
+  write), per-room serial queue (no lost writes when players act at the same moment), service.
+- `src/gateway/`: Socket.IO intents → domain events. Identity comes from `socket.data.session`,
+  set by the server, never from the payload. Runs the reducer's effects (e.g. "end that socket").
+- Seats are protected by a random token. Only its SHA-256 hash is stored.
 
 ## Scripts (run from the repo root)
 

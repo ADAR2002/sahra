@@ -17,6 +17,9 @@ export const REDIS = Symbol('REDIS');
         const client = new Redis(config.get('REDIS_URL', { infer: true }), {
           // Fail commands fast while disconnected instead of queueing them forever.
           maxRetriesPerRequest: 1,
+          // Every key gets this prefix automatically ("sahra:room:BCDF"). Namespaces our
+          // data in a shared Redis, and lets each test run use its own prefix.
+          keyPrefix: config.get('REDIS_KEY_PREFIX', { infer: true }),
         });
         // ioredis retries forever with backoff. Log state *changes* only, not every retry.
         let healthy = true;

@@ -44,6 +44,38 @@ export default defineConfig(
     },
   },
   {
+    // The game logic must stay a pure state machine: no framework, no I/O,
+    // no hidden clock or randomness. Time and ids come in through events/ctx.
+    files: ['apps/server/src/game/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@nestjs/*', 'ioredis', 'socket.io', 'node:*'],
+              message: 'game/ must stay pure: no I/O or framework code.',
+            },
+            { group: ['../*'], message: 'game/ must not depend on the rest of the server.' },
+          ],
+        },
+      ],
+      'no-restricted-properties': [
+        'error',
+        { object: 'Date', property: 'now', message: 'Pass time in via ctx.now.' },
+        { object: 'Math', property: 'random', message: 'Inject randomness (see RandomInt).' },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "NewExpression[callee.name='Date'][arguments.length=0]",
+          message: 'Pass time in via ctx.now.',
+        },
+      ],
+    },
+  },
+  {
     files: ['apps/web/**/*.{ts,tsx}'],
     extends: [reactHooks.configs.flat.recommended],
     languageOptions: { globals: globals.browser },
