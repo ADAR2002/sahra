@@ -1,8 +1,10 @@
 /**
  * «الحكواتي», the AI host: a line or two on the host screen between rounds
- * and at the end of the game.
+ * and at the end of the game. In Mafia it narrates each dawn, each verdict
+ * and the end.
  */
-export type CommentaryMoment = 'ROUND_END' | 'GAME_OVER';
+export type CommentaryMoment =
+  'ROUND_END' | 'GAME_OVER' | 'MAFIA_DAWN' | 'MAFIA_VERDICT' | 'MAFIA_OVER';
 
 /** Hard cap on what the host screen shows, whatever the model writes. */
 export const COMMENTARY_MAX_CHARS = 160;
@@ -14,7 +16,7 @@ export const COMMENTARY_MAX_CHARS = 160;
 export interface CommentaryLine {
   id: string;
   moment: CommentaryMoment;
-  /** The round it is about (GAME_OVER: the last round). */
+  /** The round it is about (GAME_OVER: the last round; Mafia: the night). */
   round: number;
   /** The text so far. Empty while the host is still "thinking". */
   text: string;

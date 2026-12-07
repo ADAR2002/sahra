@@ -1,9 +1,17 @@
-import { MAX_PLAYERS, MIN_PLAYERS, type PlayerView, type RoomView } from '@sahra/shared';
+import {
+  MAFIA_MIN_PLAYERS,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  type PlayerView,
+  type RoomView,
+} from '@sahra/shared';
 import { QRCodeSVG } from 'qrcode.react';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { ConnectionBadge } from '../components/ConnectionBadge';
 import { HostGame } from '../components/game/HostGame';
 import { HowToPlayCards } from '../components/HowToPlay';
+import { HostMafia } from '../components/mafia/HostMafia';
+import { ModePicker } from '../components/ModePicker';
 import { useHostSounds } from '../components/game/host-sounds';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { SoundToggle } from '../components/SoundToggle';
@@ -51,7 +59,7 @@ export function HostPage() {
   if (room.phase !== 'LOBBY') {
     return (
       <>
-        <HostGame room={room} />
+        {room.mafia ? <HostMafia room={room} /> : <HostGame room={room} />}
         <SoundToggle className="fixed start-4 bottom-4 opacity-60 hover:opacity-100" />
       </>
     );
@@ -62,7 +70,8 @@ export function HostPage() {
 function HostLobby({ room }: { room: RoomView }) {
   const [error, setError] = useState<string | null>(null);
   const connectedCount = room.players.filter((p) => p.connected).length;
-  const canStart = connectedCount >= MIN_PLAYERS;
+  const minPlayers = room.mode === 'MAFIA' ? MAFIA_MIN_PLAYERS : MIN_PLAYERS;
+  const canStart = connectedCount >= minPlayers;
 
   const onStart = async () => {
     const res = await startGame();
@@ -96,7 +105,8 @@ function HostLobby({ room }: { room: RoomView }) {
         </ul>
 
         <footer className="mt-auto flex flex-col items-center gap-3">
-          <ThemePicker current={room.theme} />
+          <ModePicker current={room.mode} />
+          {room.mode === 'PARTY' && <ThemePicker current={room.theme} />}
           <button
             type="button"
             disabled={!canStart}
@@ -109,7 +119,7 @@ function HostLobby({ room }: { room: RoomView }) {
             {error ??
               (canStart
                 ? 'أو خلّي صاحب التاج 👑 يبلّش من موبايله'
-                : `ناطرين ${MIN_PLAYERS - connectedCount} لاعبين كمان عالأقل…`)}
+                : `ناطرين ${minPlayers - connectedCount} لاعبين كمان عالأقل…`)}
           </p>
           <div className="flex items-center gap-3">
             <SoundToggle />
@@ -119,7 +129,7 @@ function HostLobby({ room }: { room: RoomView }) {
       </section>
 
       <div className="lg:col-span-2">
-        <HowToPlayCards />
+        <HowToPlayCards mode={room.mode} />
       </div>
     </main>
   );

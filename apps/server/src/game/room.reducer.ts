@@ -1,6 +1,12 @@
 import { MAX_PLAYERS } from '@sahra/shared';
 import { commentaryEffects } from './commentary.js';
-import { applyGameEvent, isHostOrVip, settleAfterConnectionChange } from './flow.js';
+import {
+  applyGameEvent,
+  type FlowResult,
+  isHostOrVip,
+  settleAfterConnectionChange,
+} from './flow.js';
+import { applyMafiaEvent, settleMafia } from './mafia.js';
 import { type GameError, gameError } from './room.errors.js';
 import {
   type PlayerState,
@@ -30,7 +36,9 @@ export function createRoom(input: CreateRoomInput, ctx: RoomContext): RoomState 
     hostTokenHash: input.hostTokenHash,
     hostSocketId: input.hostSocketId,
     deadline: null,
+    mode: 'PARTY',
     game: null,
+    mafia: null,
     theme: 'random',
     usedPackIds: [],
     createdAt: ctx.now,
@@ -136,21 +144,49 @@ export function reduce(state: RoomState, event: RoomEvent, ctx: RoomContext): Re
       return done({ ...state, theme: event.theme }, ctx);
     }
 
-    // The game itself lives in flow.ts. It works on a private copy (see there).
+    case 'MODE_SELECTED': {
+      if (!isHostOrVip(state, event.actor)) {
+        return err('NOT_ALLOWED', 'Only the host or VIP can pick the game');
+      }
+      if (state.phase !== 'LOBBY') return err('WRONG_PHASE', 'Pick the game in the lobby');
+      if (state.mode === event.mode) return unchanged(state);
+      return done({ ...state, mode: event.mode }, ctx);
+    }
+
+    // The games themselves live in flow.ts (party) and mafia.ts. Both work on a
+    // private copy (see there).
     case 'GAME_STARTED':
     case 'GAME_RESTARTED':
     case 'ANSWER_SUBMITTED':
     case 'VOTE_CAST':
-    case 'DEADLINE_REACHED': {
-      const draft = structuredClone(state);
-      const result = applyGameEvent(draft, event, ctx);
-      if (!result.ok) return { ok: false, error: result.error };
-      return result.changed ? done(draft, ctx, commentaryEffects(state, draft)) : unchanged(state);
-    }
+      return applyOnCopy(state, ctx, (draft) => applyGameEvent(draft, event, ctx));
+
+    case 'MAFIA_STARTED':
+    case 'MAFIA_READY':
+    case 'MAFIA_NIGHT_PICK':
+    case 'MAFIA_VOTE_CAST':
+    case 'MAFIA_DISCUSSION_SKIPPED':
+      return applyOnCopy(state, ctx, (draft) => applyMafiaEvent(draft, event, ctx));
+
+    case 'DEADLINE_REACHED':
+      return applyOnCopy(state, ctx, (draft) =>
+        draft.mafia ? applyMafiaEvent(draft, event, ctx) : applyGameEvent(draft, event, ctx),
+      );
   }
 }
 
 // ── helpers ────────────────────────────────────────────────────────────────
+
+function applyOnCopy(
+  state: RoomState,
+  ctx: RoomContext,
+  apply: (draft: RoomState) => FlowResult,
+): ReduceResult {
+  const draft = structuredClone(state);
+  const result = apply(draft);
+  if (!result.ok) return { ok: false, error: result.error };
+  return result.changed ? done(draft, ctx, commentaryEffects(state, draft)) : unchanged(state);
+}
 
 function done(next: RoomState, ctx: RoomContext, effects: RoomEffect[] = []): ReduceResult {
   return { ok: true, state: { ...next, updatedAt: ctx.now, version: next.version + 1 }, effects };
@@ -164,11 +200,18 @@ function err(code: GameError['code'], message: string): ReduceResult {
   return { ok: false, error: gameError(code, message) };
 }
 
-/** Copy-on-write wrapper around settleAfterConnectionChange. */
+/** Copy-on-write wrapper around the games' "is everyone we wait for done?" checks. */
 function settle(state: RoomState, ctx: RoomContext): RoomState {
-  if (state.phase !== 'ANSWERING' && state.phase !== 'VOTING') return state;
+  const waits =
+    state.phase === 'ANSWERING' ||
+    state.phase === 'VOTING' ||
+    state.phase === 'MAFIA_ROLES' ||
+    state.phase === 'MAFIA_NIGHT' ||
+    state.phase === 'MAFIA_VOTE';
+  if (!waits) return state;
   const draft = structuredClone(state);
-  return settleAfterConnectionChange(draft, ctx) ? draft : state;
+  const moved = draft.mafia ? settleMafia(draft, ctx) : settleAfterConnectionChange(draft, ctx);
+  return moved ? draft : state;
 }
 
 /** Case-insensitive comparison so "Sami" and "sami" can't both join. */

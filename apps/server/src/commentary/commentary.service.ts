@@ -6,7 +6,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { LlmService } from '../ai/llm.service.js';
 import { ACTIVE_PROMPTS } from '../ai/prompt-registry.js';
 import type { Env } from '../config/env.js';
-import type { CommentaryFacts } from '../game/commentary.js';
+import { type CommentaryFacts, isMafiaFacts } from '../game/commentary.js';
 import { ModerationService } from '../moderation/moderation.service.js';
 import { REDIS } from '../redis/redis.module.js';
 import { fallbackLine } from './fallback-lines.js';
@@ -18,8 +18,11 @@ export const COMMENTARY_LIMITS = {
   totalMs: 8_000,
   /** ~2 short Arabic sentences, with room to spare; the char cap does the rest. */
   maxTokens: 200,
-  /** Per room: a game needs 4 lines; anything past this is a bug or abuse. */
-  callsPerWindow: 6,
+  /**
+   * Per room: a party game needs 4 lines, a Mafia game about 2 a day (dawn and
+   * verdict) plus the end. Anything past this is a bug or abuse.
+   */
+  callsPerWindow: 12,
   windowMs: 10 * 60_000,
 } as const;
 
@@ -90,7 +93,7 @@ export class CommentaryService {
     try {
       const result = await this.llm.stream(
         {
-          promptKey: ACTIVE_PROMPTS.host,
+          promptKey: isMafiaFacts(facts) ? ACTIVE_PROMPTS.mafiaNarrator : ACTIVE_PROMPTS.host,
           // Names and answers were typed by players: fenced off as data (see the prompt).
           user: `<game_data>\n${JSON.stringify(facts)}\n</game_data>`,
           input: { facts },

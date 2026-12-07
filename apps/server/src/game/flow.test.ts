@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { startEvent } from '../../test/game-fixtures.js';
 import { createRoom, reduce, type ReduceResult } from './room.reducer.js';
-import type { CommentaryFacts } from './commentary.js';
+import type { PartyFacts } from './commentary.js';
 import type { RoomEffect, RoomEvent, RoomState } from './room.state.js';
 import { toMeView, toRoomView } from './room.view.js';
 import { LIAR_POINTS } from './rules.js';
@@ -536,8 +536,8 @@ describe('what clients get to see', () => {
 });
 
 describe('AI host moments (COMMENTARY effects)', () => {
-  const spoken = (w: World): CommentaryFacts[] =>
-    w.effects.flatMap((e) => (e.type === 'COMMENTARY' ? [e.facts] : []));
+  const spoken = (w: World): PartyFacts[] =>
+    w.effects.flatMap((e) => (e.type === 'COMMENTARY' ? [e.facts as PartyFacts] : []));
 
   /** Plays until `phase`, answering and voting for everyone. */
   function playUntil(w: World, stop: (w: World) => boolean): void {

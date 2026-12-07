@@ -27,6 +27,8 @@ function room(patch: Partial<RoomView>): RoomView {
     hostConnected: true,
     version: 5,
     theme: 'random',
+    mode: 'PARTY',
+    mafia: null,
     serverNow: Date.now(),
     deadline: Date.now() + 30_000,
     game: {
@@ -47,6 +49,7 @@ function room(patch: Partial<RoomView>): RoomView {
 
 const me = (patch: Partial<MeView>): MeView => ({
   playerId: 'a',
+  mafia: null,
   prompts: [],
   voting: null,
   ...patch,

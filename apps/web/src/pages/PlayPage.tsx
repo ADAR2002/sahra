@@ -1,5 +1,6 @@
 import {
   joinRoomPayloadSchema,
+  MAFIA_MIN_PLAYERS,
   MAX_PLAYERS,
   MIN_PLAYERS,
   NICKNAME_MAX_LENGTH,
@@ -11,6 +12,8 @@ import { useSearchParams } from 'react-router';
 import { ConnectionBadge } from '../components/ConnectionBadge';
 import { PlayerGame } from '../components/game/PlayerGame';
 import { HowToPlayDetails } from '../components/HowToPlay';
+import { PlayerMafia } from '../components/mafia/PlayerMafia';
+import { modeLabel } from '../components/ModePicker';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { themeLabel } from '../components/ThemePicker';
 import { useWakeLock } from '../hooks/useDevice';
@@ -43,6 +46,8 @@ export function PlayPage() {
         <Screen>
           {room.phase === 'LOBBY' ? (
             <PlayerLobby room={room} meId={me.id} />
+          ) : room.mafia ? (
+            <PlayerMafia room={room} me={myView} meId={me.id} />
           ) : (
             <PlayerGame room={room} me={myView} meId={me.id} />
           )}
@@ -170,6 +175,7 @@ function PlayerLobby({ room, meId }: { room: RoomView; meId: string }) {
   const me = room.players.find((p) => p.id === meId)!;
   const vip = room.players.find((p) => p.isVip);
   const connectedCount = room.players.filter((p) => p.connected).length;
+  const minPlayers = room.mode === 'MAFIA' ? MAFIA_MIN_PLAYERS : MIN_PLAYERS;
 
   const onStart = async () => {
     const res = await startGame();
@@ -196,21 +202,25 @@ function PlayerLobby({ room, meId }: { room: RoomView; meId: string }) {
       <p className="text-indigo-300 tabular-nums">
         {room.players.length}/{MAX_PLAYERS} لاعبين
       </p>
-      <p className="text-indigo-200">موضوع السهرة: {themeLabel(room.theme)}</p>
-      <HowToPlayDetails />
+      <p className="text-indigo-200">
+        {room.mode === 'MAFIA'
+          ? `منلعب: ${modeLabel(room.mode)}`
+          : `موضوع السهرة: ${themeLabel(room.theme)}`}
+      </p>
+      <HowToPlayDetails mode={room.mode} />
 
       {me.isVip ? (
         <div className="flex w-full flex-col items-center gap-2">
           <button
             type="button"
-            disabled={connectedCount < MIN_PLAYERS}
+            disabled={connectedCount < minPlayers}
             onClick={() => void onStart()}
             className="w-full rounded-2xl bg-amber-400 px-6 py-4 text-2xl font-extrabold text-indigo-950 disabled:opacity-40"
           >
             يلّا نبلّش! 👑
           </button>
-          {connectedCount < MIN_PLAYERS && (
-            <p className="text-sm text-indigo-300">بدنا {MIN_PLAYERS} لاعبين عالأقل</p>
+          {connectedCount < minPlayers && (
+            <p className="text-sm text-indigo-300">بدنا {minPlayers} لاعبين عالأقل</p>
           )}
         </div>
       ) : (

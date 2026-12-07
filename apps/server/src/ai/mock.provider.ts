@@ -1,4 +1,4 @@
-import type { CommentaryFacts } from '../game/commentary.js';
+import type { MafiaFacts, PartyFacts } from '../game/commentary.js';
 import {
   LlmError,
   type LlmErrorKind,
@@ -142,11 +142,19 @@ export function createMockLlm(options: MockOptions = {}): MockLlmProvider {
   let next = 1;
   return new MockLlmProvider(options)
     .respond('host', (request) => {
-      const { facts } = request.input as { facts: CommentaryFacts };
+      const { facts } = request.input as { facts: PartyFacts };
       const leaders = facts.standings.filter((s) => s.rank === 1).map((s) => s.name);
       return facts.moment === 'GAME_OVER'
         ? `تجريبي: خلصت السهرة، ومبروك يا ${leaders.join(' و')}! 👑`
         : `تجريبي: بعد الجولة ${facts.round}، ${leaders.join(' و')} بالصدارة! 🚀 مين رح يلحق؟`;
+    })
+    .respond('mafia-narrator', (request) => {
+      const { facts } = request.input as { facts: MafiaFacts };
+      if (facts.moment === 'MAFIA_OVER') {
+        return `تجريبي: خلصت اللعبة، وربحت ${facts.winner === 'MAFIA' ? 'المافيا' : 'الحارة'}!`;
+      }
+      const what = facts.out ? `${facts.out.name} طلع من اللعبة` : 'ما حدا طلع';
+      return `تجريبي: ${facts.moment === 'MAFIA_DAWN' ? 'الصبح' : 'الحكم'} ${facts.round}، ${what} 🕵️`;
     })
     .respond('pack-generator', (request) => {
       const { themeTitle, count } = request.input as { themeTitle: string; count: number };

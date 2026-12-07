@@ -18,6 +18,7 @@ export const ACTIVE_PROMPTS = {
   triviaWriter: 'trivia-writer.v1',
   triviaChecker: 'trivia-checker.v1',
   host: 'host.v1',
+  mafiaNarrator: 'mafia-narrator.v1',
 } as const;
 
 export type PromptKey = (typeof ACTIVE_PROMPTS)[keyof typeof ACTIVE_PROMPTS];

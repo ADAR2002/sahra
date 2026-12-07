@@ -58,6 +58,7 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
         return fail('NOT_ALLOWED', 'Only the host or VIP can start');
       }
       if (draft.phase !== 'LOBBY') return fail('GAME_ALREADY_STARTED', 'Game already started');
+      if (draft.mode !== 'PARTY') return fail('NOT_ALLOWED', 'This room plays Mafia');
       if (draft.players.filter(isConnected).length < MIN_PLAYERS) {
         return fail('NOT_ENOUGH_PLAYERS', `Need at least ${MIN_PLAYERS} connected players`);
       }
@@ -103,6 +104,7 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
       if (draft.phase !== 'GAME_OVER') return fail('WRONG_PHASE', 'The game is not over yet');
       draft.phase = 'LOBBY';
       draft.game = null;
+      draft.mafia = null;
       draft.deadline = null;
       for (const p of draft.players) p.score = 0;
       return CHANGED;
@@ -441,7 +443,7 @@ function withGame(
  * offline player can't hold up the room. But if NOBODY is connected, never
  * advance early: the room would race through every phase with nobody watching.
  */
-function everyConnectedDone(
+export function everyConnectedDone(
   s: RoomState,
   waitingFor: readonly string[],
   isDone: (playerId: string) => boolean,
@@ -480,7 +482,7 @@ function submissionOf(game: GameState, playerId: string, promptId: string): stri
   );
 }
 
-const isConnected = (p: { socketId: string | null }) => p.socketId !== null;
+export const isConnected = (p: { socketId: string | null }) => p.socketId !== null;
 
 export function isHostOrVip(s: RoomState, actor: Actor): boolean {
   return actor.role === 'host' || actor.playerId === s.vipId;

@@ -19,10 +19,13 @@ import {
   type JoinRoomResult,
   joinRoomPayloadSchema,
   kickPayloadSchema,
+  mafiaNightPayloadSchema,
+  mafiaVotePayloadSchema,
   ok,
   pingPayloadSchema,
   playerRejoinPayloadSchema,
   type PongPayload,
+  roomModePayloadSchema,
   roomThemePayloadSchema,
   type RoomView,
   type SocketSession,
@@ -258,6 +261,44 @@ export class GameGateway
     });
   }
 
+  @SubscribeMessage(clientEvent('mafia:ready'))
+  mafiaReady(@ConnectedSocket() socket: AppSocket, @MessageBody() body: unknown): Promise<Ack> {
+    return this.handle(async () => {
+      parsePayload(emptyPayloadSchema, body);
+      const session = this.requirePlayer(socket);
+      await this.run(session.roomCode, { type: 'MAFIA_READY', playerId: session.playerId });
+      return null;
+    });
+  }
+
+  @SubscribeMessage(clientEvent('mafia:night'))
+  mafiaNight(@ConnectedSocket() socket: AppSocket, @MessageBody() body: unknown): Promise<Ack> {
+    return this.handle(async () => {
+      const { targetId } = parsePayload(mafiaNightPayloadSchema, body);
+      const session = this.requirePlayer(socket);
+      await this.run(session.roomCode, {
+        type: 'MAFIA_NIGHT_PICK',
+        playerId: session.playerId,
+        targetId,
+      });
+      return null;
+    });
+  }
+
+  @SubscribeMessage(clientEvent('mafia:vote'))
+  mafiaVote(@ConnectedSocket() socket: AppSocket, @MessageBody() body: unknown): Promise<Ack> {
+    return this.handle(async () => {
+      const { targetId } = parsePayload(mafiaVotePayloadSchema, body);
+      const session = this.requirePlayer(socket);
+      await this.run(session.roomCode, {
+        type: 'MAFIA_VOTE_CAST',
+        playerId: session.playerId,
+        targetId,
+      });
+      return null;
+    });
+  }
+
   // ── host or VIP ─────────────────────────────────────────────────────────
 
   @SubscribeMessage(clientEvent('game:start'))
@@ -265,19 +306,27 @@ export class GameGateway
     return this.handle(async () => {
       parsePayload(emptyPayloadSchema, body);
       const session = this.requireSession(socket);
-      const result = await this.run(session.roomCode, async (state) => ({
-        type: 'GAME_STARTED',
-        actor: actorOf(session),
-        // The reducer can't roll dice (it's pure), so the shell picks the seed.
-        seed: randomInt(0x7fffffff),
-        // Reads a ready-made pack (or the static one): never waits on a model.
-        pack: await this.content.packForGame(state.theme, state.usedPackIds),
-        trivia: await this.content.triviaForGame(state.usedPackIds),
-      }));
+      const actor = actorOf(session);
+      // The reducer can't roll dice (it's pure), so the shell picks the seed.
+      const seed = randomInt(0x7fffffff);
+      const result = await this.run(session.roomCode, async (state): Promise<RoomEvent> =>
+        state.mode === 'MAFIA'
+          ? { type: 'MAFIA_STARTED', actor, seed }
+          : {
+              type: 'GAME_STARTED',
+              actor,
+              seed,
+              // Reads a ready-made pack (or the static one): never waits on a model.
+              pack: await this.content.packForGame(state.theme, state.usedPackIds),
+              trivia: await this.content.triviaForGame(state.usedPackIds),
+            },
+      );
       this.metrics.gameStarted();
       const game = result.state.game;
       this.logger.log(
-        `room ${session.roomCode} started with ${game?.packSource} pack "${game?.packTitle}"`,
+        game
+          ? `room ${session.roomCode} started with ${game.packSource} pack "${game.packTitle}"`
+          : `room ${session.roomCode} started Mafia with ${result.state.players.length} players`,
       );
       return null;
     });
@@ -291,6 +340,29 @@ export class GameGateway
       await this.run(session.roomCode, { type: 'THEME_SELECTED', actor: actorOf(session), theme });
       // Start writing packs for this theme now, while people are still joining.
       this.content.prepare(theme);
+      return null;
+    });
+  }
+
+  @SubscribeMessage(clientEvent('room:mode'))
+  selectMode(@ConnectedSocket() socket: AppSocket, @MessageBody() body: unknown): Promise<Ack> {
+    return this.handle(async () => {
+      const { mode } = parsePayload(roomModePayloadSchema, body);
+      const session = this.requireSession(socket);
+      await this.run(session.roomCode, { type: 'MODE_SELECTED', actor: actorOf(session), mode });
+      return null;
+    });
+  }
+
+  @SubscribeMessage(clientEvent('mafia:skip'))
+  skipDiscussion(@ConnectedSocket() socket: AppSocket, @MessageBody() body: unknown): Promise<Ack> {
+    return this.handle(async () => {
+      parsePayload(emptyPayloadSchema, body);
+      const session = this.requireSession(socket);
+      await this.run(session.roomCode, {
+        type: 'MAFIA_DISCUSSION_SKIPPED',
+        actor: actorOf(session),
+      });
       return null;
     });
   }

@@ -1,6 +1,7 @@
 import type { Ack } from './ack.js';
 import type { CommentaryLine } from './commentary.js';
 import type { RoomThemePayload } from './content.js';
+import type { MafiaNightPayload, MafiaVotePayload, RoomModePayload } from './mafia.js';
 import type { MeView, RoomView, SessionEndReason } from './room.js';
 import type {
   AnswerSubmitPayload,
@@ -47,11 +48,21 @@ export interface ClientToServerEvents {
   'room:leave': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
   'answer:submit': (payload: AnswerSubmitPayload, ack: (res: Ack) => void) => void;
   'vote:cast': (payload: VoteCastPayload, ack: (res: Ack) => void) => void;
+  /** Mafia: "I've seen my role". */
+  'mafia:ready': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
+  /** Mafia: tonight's pick (kill, protect, ask about, or a villager's guess). */
+  'mafia:night': (payload: MafiaNightPayload, ack: (res: Ack) => void) => void;
+  /** Mafia: the day vote (a player, or MAFIA_NOBODY). */
+  'mafia:vote': (payload: MafiaVotePayload, ack: (res: Ack) => void) => void;
 
   // Host screen or VIP phone
   'game:start': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
   /** Lobby: pick the theme of the next game. */
   'room:theme': (payload: RoomThemePayload, ack: (res: Ack) => void) => void;
+  /** Lobby: pick which game to play. */
+  'room:mode': (payload: RoomModePayload, ack: (res: Ack) => void) => void;
+  /** Mafia: end the discussion early and go to the vote. */
+  'mafia:skip': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
   /** GAME_OVER → back to the lobby with the same players, scores reset. */
   'game:restart': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
 }

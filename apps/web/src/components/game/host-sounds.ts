@@ -24,7 +24,14 @@ export function soundCues(prev: RoomView | null, next: RoomView): CueAt[] {
   const entered = prev.phase !== next.phase;
   switch (next.phase) {
     case 'ROUND_INTRO':
+    case 'MAFIA_ROLES':
       return entered ? [now('start')] : [];
+    case 'MAFIA_NIGHT':
+      return entered ? [now('night')] : [];
+    case 'MAFIA_DAWN':
+      return entered ? [now('dawn')] : [];
+    case 'MAFIA_VERDICT':
+      return entered ? [now('reveal')] : [];
     case 'GAME_OVER':
       return entered ? [now('win')] : [];
     case 'MATCHUP_REVEAL': {

@@ -11,6 +11,14 @@ export interface Timings {
   /** LIAR reveals more: every fake, who fell for it, then the truth. */
   liarRevealMs: number;
   roundResultsMs: number;
+  /** Mafia: everyone peeks at their role (ends early once all have). */
+  mafiaRolesMs: number;
+  mafiaNightMs: number;
+  mafiaDawnMs: number;
+  /** The room argues out loud; the host or VIP can cut it short. */
+  mafiaDiscussionMs: number;
+  mafiaVoteMs: number;
+  mafiaVerdictMs: number;
 }
 
 export const DEFAULT_TIMINGS: Timings = {
@@ -22,6 +30,12 @@ export const DEFAULT_TIMINGS: Timings = {
   revealMs: 6_000,
   liarRevealMs: 10_000,
   roundResultsMs: 8_000,
+  mafiaRolesMs: 60_000,
+  mafiaNightMs: 45_000,
+  mafiaDawnMs: 9_000,
+  mafiaDiscussionMs: 120_000,
+  mafiaVoteMs: 30_000,
+  mafiaVerdictMs: 9_000,
 };
 
 /** Speeds the whole game up or down (GAME_TIME_SCALE). Tests run at ~0.05 = 20× faster. */

@@ -3,7 +3,9 @@
 An Arabic (Syrian dialect), AI-powered party game for gatherings. One shared screen shows the game;
 everyone plays from their phone's browser. No installs, no accounts.
 
-> Status: **Phase 6: polish and deploy, all phases done.** A full game: 3 rounds (a pair round ×1,
+> Status: **Phase 7: «مافيا الحارة», a second game mode.** The lobby offers two games: the party
+> game below, or a social-deduction game with secret roles (see
+> [«مافيا الحارة»](#مافيا-الحارة-the-second-mode)). The party game: 3 rounds (a pair round ×1,
 > a trivia bluff round ×2, then a final where everyone answers ×3), voting, reveals, scores, a
 > winner, and "play again". The host picks a theme in the lobby; Claude writes and reviews themed
 > prompt packs and fact-checked trivia ahead of time, and the built-in Syrian packs are the
@@ -175,13 +177,42 @@ last reveal of a round → reducer emits COMMENTARY(facts) → gateway → Comme
   and no retry. Each update re-sends the whole line so far (`commentary:line`), so a missed message
   never breaks it. Only whole words are sent, and each one passes the word filter first; if the
   filter trips, the model is stopped and a ready-made line replaces it.
-- **Limits:** at most 160 characters (cut at a sentence end), a small `max_tokens`, and at most 6
+- **Limits:** at most 160 characters (cut at a sentence end), a small `max_tokens`, and at most 12
   model calls per room per 10 minutes. The tone guide lives in `prompts/host.v1.md`; player names
   and answers are passed as data inside `<game_data>` so they can't steer the host.
 - **Always speaks:** with `LLM_PROVIDER=off`, or when the model is slow or fails, the host says a
   ready-made line (`src/commentary/fallback-lines.ts`).
 - **Model:** `LLM_HOST_MODEL` (default `claude-haiku-5-5`, fast and cheap, thinking off). Costs are
   logged per room: `HGETALL sahra:usage:host:<CODE>`.
+
+## «مافيا الحارة» (the second mode)
+
+The host or VIP picks the mode in the lobby. 5–8 players; no points, one side wins.
+
+```
+LOBBY → MAFIA_ROLES → (MAFIA_NIGHT → MAFIA_DAWN → MAFIA_DISCUSSION → MAFIA_VOTE → MAFIA_VERDICT) × n
+      → GAME_OVER → (play again) LOBBY
+```
+
+- **Roles:** 1 mafia (2 with 7–8 players), 1 doctor, 1 detective, the rest are villagers. Each
+  phone shows its role only while the card is held down, then hides it again.
+- **Night:** the mafia pick a victim and must agree (they see each other's picks and can change
+  theirs; no agreement means no kill). The doctor protects one player, themselves included, but not
+  the same player two nights running. The detective asks about one player and only they see the
+  answer. Villagers tap a "guess" so every phone looks busy. The night ends early once everyone
+  alive has acted.
+- **Day:** dawn tells who died (and their role) or that the doctor saved them. Then 2 minutes of
+  talking (the host or VIP can cut it short) and an open vote, with "nobody" as an option. The most
+  votes is out and their role is shown; a tie means nobody leaves.
+- **Win:** the town wins once no mafia is left; the mafia win once they are at least as many as
+  everyone else. The dead watch as ghosts. All roles are shown at the end.
+- **Secrets stay secret.** The engine is a pure function (`src/game/mafia.ts`, seeded random
+  deal). The room view (`mafia.view.ts`) is a whitelist: a living player's role is never in it.
+  Each phone's private part (its role, partners, night choices, detective results) goes only to
+  that player in `me:state`. A test sweeps many seeds to check nothing leaks.
+- **Narrator:** «الحكواتي» speaks at each dawn, each verdict and the end, with
+  `prompts/mafia-narrator.v1.md` and public facts only (it is never told a living player's role).
+  Ready-made lines cover `LLM_PROVIDER=off` and failures.
 
 ## Polish: sounds, motion, phones
 

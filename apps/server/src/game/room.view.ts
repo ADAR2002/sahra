@@ -1,4 +1,5 @@
 import type { GameView, MatchupView, MeView, RoomView } from '@sahra/shared';
+import { toMafiaMeView, toMafiaView } from './mafia.view.js';
 import type { GameState, MatchupState, RoomState } from './room.state.js';
 import { roundConfig, ROUNDS } from './rules.js';
 
@@ -26,7 +27,9 @@ export function toRoomView(state: RoomState, now: number): RoomView {
     serverNow: now,
     deadline: state.deadline,
     theme: state.theme,
+    mode: state.mode,
     game: state.game ? toGameView(state, state.game) : null,
+    mafia: state.mafia ? toMafiaView(state, state.mafia) : null,
   };
 }
 
@@ -87,7 +90,12 @@ function toMatchupView(m: MatchupState, revealed: boolean): MatchupView {
 /** One player's private view: their prompts, and what they may vote for. */
 export function toMeView(state: RoomState, playerId: string): MeView {
   const game = state.game;
-  const me: MeView = { playerId, prompts: [], voting: null };
+  const me: MeView = {
+    playerId,
+    prompts: [],
+    voting: null,
+    mafia: state.mafia ? toMafiaMeView(state, state.mafia, playerId) : null,
+  };
   if (!game) return me;
 
   if (state.phase === 'ANSWERING') {

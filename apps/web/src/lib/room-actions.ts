@@ -1,4 +1,4 @@
-import type { Ack, AckErrorCode, ThemeChoice } from '@sahra/shared';
+import type { Ack, AckErrorCode, GameMode, ThemeChoice } from '@sahra/shared';
 import { setRoom } from './room-store';
 import { hostSession, type PlayerSession, playerSession } from './session';
 import { request } from './socket';
@@ -87,3 +87,11 @@ export const submitAnswer = (promptId: string, text: string) =>
 export const castVote = (answerId: string) => request('vote:cast', { answerId });
 export const kickPlayer = (playerId: string) => request('room:kick', { playerId });
 export const selectTheme = (theme: ThemeChoice) => request('room:theme', { theme });
+export const selectMode = (mode: GameMode) => request('room:mode', { mode });
+
+// «مافيا الحارة»
+export const mafiaReady = () => request('mafia:ready', {});
+export const mafiaNight = (targetId: string) => request('mafia:night', { targetId });
+/** A player id, or MAFIA_NOBODY. */
+export const mafiaVote = (targetId: string) => request('mafia:vote', { targetId });
+export const mafiaSkip = () => request('mafia:skip', {});

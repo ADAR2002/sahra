@@ -57,7 +57,9 @@ describe('createRoom', () => {
       serverNow: 1_000,
       deadline: null,
       theme: 'random',
+      mode: 'PARTY',
       game: null,
+      mafia: null,
     });
   });
 });

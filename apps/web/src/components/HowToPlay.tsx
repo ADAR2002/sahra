@@ -1,4 +1,6 @@
-/** «كيف منلعب؟»: the whole game in three cards, one per round. */
+import type { GameMode } from '@sahra/shared';
+
+/** «كيف منلعب؟»: the whole game in three cards (party: one per round). */
 const ROUNDS = [
   {
     emoji: '🎬',
@@ -17,15 +19,35 @@ const ROUNDS = [
   },
 ] as const;
 
+const MAFIA_STEPS = [
+  {
+    emoji: '🤫',
+    title: 'دور سرّي',
+    text: 'كل واحد بيشوف دوره عموبايله بالسرّ: مافيا، دكتور، محقق، أو من أهل الحارة.',
+  },
+  {
+    emoji: '🌙',
+    title: 'الليل',
+    text: 'المافيا بتختار مين يطلع، الدكتور بيحمي حدا، والمحقق بيسأل عن حدا. والكل بيكبس عموبايله.',
+  },
+  {
+    emoji: '☀️',
+    title: 'النهار',
+    text: 'تناقشوا بصوت عالي، وصوّتوا مين يطلع. بتربح الحارة إذا طلّعت كل المافيا!',
+  },
+] as const;
+
+const stepsFor = (mode: GameMode) => (mode === 'MAFIA' ? MAFIA_STEPS : ROUNDS);
+
 /** Host lobby: three cards in a row. */
-export function HowToPlayCards() {
+export function HowToPlayCards({ mode = 'PARTY' }: { mode?: GameMode }) {
   return (
     <section aria-labelledby="how-to-play" className="flex flex-col gap-3">
       <h2 id="how-to-play" className="text-2xl font-bold">
         كيف منلعب؟
       </h2>
       <ol className="grid gap-4 md:grid-cols-3">
-        {ROUNDS.map((r, i) => (
+        {stepsFor(mode).map((r, i) => (
           <li key={r.title} className="flex gap-3 rounded-2xl bg-indigo-900/40 p-4">
             <span className="text-4xl" aria-hidden="true">
               {r.emoji}
@@ -44,12 +66,12 @@ export function HowToPlayCards() {
 }
 
 /** Phone lobby: folded away until tapped (native <details>, no state). */
-export function HowToPlayDetails() {
+export function HowToPlayDetails({ mode = 'PARTY' }: { mode?: GameMode }) {
   return (
     <details className="w-full rounded-2xl bg-indigo-900/50 px-4 py-3">
       <summary className="cursor-pointer py-1 text-lg font-bold">كيف منلعب؟ 🤔</summary>
       <ol className="mt-3 flex flex-col gap-3">
-        {ROUNDS.map((r) => (
+        {stepsFor(mode).map((r) => (
           <li key={r.title} className="flex gap-3">
             <span className="text-3xl" aria-hidden="true">
               {r.emoji}

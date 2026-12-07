@@ -1,4 +1,12 @@
-import type { RoomPhase, SessionEndReason, ThemeChoice } from '@sahra/shared';
+import type {
+  DawnOutcome,
+  GameMode,
+  MafiaRole,
+  MafiaTeam,
+  RoomPhase,
+  SessionEndReason,
+  ThemeChoice,
+} from '@sahra/shared';
 import type { PackSource } from '@sahra/shared';
 import type { PromptCard, PromptPack, TriviaCard, TriviaPack } from './content.js';
 import type { CommentaryFacts } from './commentary.js';
@@ -9,9 +17,10 @@ import type { Timings } from './timings.js';
  * Bump when RoomState's shape changes incompatibly. Rooms saved by an older
  * server are then treated as expired instead of crashing the new code.
  * (2 = Phase 2: deadline, game, scores. 3 = Phase 3: theme, usedPackIds.
- *  4 = Phase 4: LIAR round, trivia deck, answers with several authors.)
+ *  4 = Phase 4: LIAR round, trivia deck, answers with several authors.
+ *  5 = Mafia: mode, mafia.)
  */
-export const ROOM_SCHEMA = 4;
+export const ROOM_SCHEMA = 5;
 
 /**
  * Server-side truth about a room. This is what lives in Redis.
@@ -30,8 +39,12 @@ export interface RoomState {
   hostSocketId: string | null;
   /** When the current phase ends (epoch ms), or null if it waits for people. */
   deadline: number | null;
-  /** Null in the lobby. */
+  /** Which game the room plays: picked in the lobby. */
+  mode: GameMode;
+  /** Party mode's game. Null in the lobby. */
   game: GameState | null;
+  /** Mafia mode's game. Null in the lobby. */
+  mafia: MafiaState | null;
   theme: ThemeChoice;
   /** Packs this room already played, so "play again" gets fresh prompts. */
   usedPackIds: string[];
@@ -110,6 +123,29 @@ export interface MatchupAnswer {
   text: string | null;
 }
 
+/** «مافيا الحارة». Every role lives here, so this NEVER goes to clients as is (see room.view.ts). */
+export interface MafiaState {
+  /** 1-based: night N, then day N. */
+  night: number;
+  /** Player id → secret role. Dealt once, at the start. */
+  roles: Record<string, MafiaRole>;
+  aliveIds: string[];
+  /** MAFIA_ROLES: who has looked at their role. */
+  readyIds: string[];
+  /** MAFIA_NIGHT: player id → who they picked. The mafia may change their minds. */
+  picks: Record<string, string>;
+  /** The doctor can't protect the same player two nights running. */
+  lastSavedId: string | null;
+  /** The detective's answers so far. */
+  checks: { targetId: string; isMafia: boolean }[];
+  /** What the last night did (shown from dawn until the next night). */
+  dawn: { outcome: DawnOutcome; killedId: string | null } | null;
+  /** MAFIA_VOTE: voter id → player id or MAFIA_NOBODY. Secret until the verdict. */
+  votes: Record<string, string>;
+  verdict: { outId: string | null; votes: Record<string, string> } | null;
+  winner: MafiaTeam | null;
+}
+
 /** Who is asking. Derived by the server from socket.data, never from the payload. */
 export type Actor = { role: 'host' } | { role: 'player'; playerId: string };
 
@@ -139,7 +175,14 @@ export type RoomEvent =
   /** A phase timer fired. Ignored unless `deadline` is still the room's current one. */
   | { type: 'DEADLINE_REACHED'; deadline: number }
   | { type: 'GAME_RESTARTED'; actor: Actor }
-  | { type: 'THEME_SELECTED'; actor: Actor; theme: ThemeChoice };
+  | { type: 'THEME_SELECTED'; actor: Actor; theme: ThemeChoice }
+  | { type: 'MODE_SELECTED'; actor: Actor; mode: GameMode }
+  /** Mafia: deal the roles (the shell rolls the seed, like GAME_STARTED). */
+  | { type: 'MAFIA_STARTED'; actor: Actor; seed: number }
+  | { type: 'MAFIA_READY'; playerId: string }
+  | { type: 'MAFIA_NIGHT_PICK'; playerId: string; targetId: string }
+  | { type: 'MAFIA_VOTE_CAST'; playerId: string; targetId: string }
+  | { type: 'MAFIA_DISCUSSION_SKIPPED'; actor: Actor };
 
 /**
  * Side effects the reducer *asks for* but doesn't perform (it does no I/O).

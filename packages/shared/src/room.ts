@@ -1,4 +1,5 @@
 import type { PackSource, ThemeChoice } from './content.js';
+import type { GameMode, MafiaMeView, MafiaView } from './mafia.js';
 
 /** 20 letters: no vowels (avoids spelling words by accident) and no O/I/L (look like 0/1). */
 export const ROOM_CODE_ALPHABET = 'BCDFGHJKMNPQRSTVWXYZ';
@@ -13,8 +14,12 @@ export const ANSWER_MAX_LENGTH = 60;
 export const ROUND_COUNT = 3;
 
 /**
- * LOBBY → ROUND_INTRO → ANSWERING → (VOTING → MATCHUP_REVEAL)×N → ROUND_RESULTS
- *       → next ROUND_INTRO … → GAME_OVER → (play again) LOBBY
+ * Party («سهرة الضحك»):
+ *   LOBBY → ROUND_INTRO → ANSWERING → (VOTING → MATCHUP_REVEAL)×N → ROUND_RESULTS
+ *         → next ROUND_INTRO … → GAME_OVER → (play again) LOBBY
+ * Mafia («مافيا الحارة»):
+ *   LOBBY → MAFIA_ROLES → (MAFIA_NIGHT → MAFIA_DAWN → MAFIA_DISCUSSION → MAFIA_VOTE
+ *         → MAFIA_VERDICT)… → GAME_OVER (whenever a side has won) → LOBBY
  */
 export type RoomPhase =
   | 'LOBBY'
@@ -23,6 +28,12 @@ export type RoomPhase =
   | 'VOTING'
   | 'MATCHUP_REVEAL'
   | 'ROUND_RESULTS'
+  | 'MAFIA_ROLES'
+  | 'MAFIA_NIGHT'
+  | 'MAFIA_DAWN'
+  | 'MAFIA_DISCUSSION'
+  | 'MAFIA_VOTE'
+  | 'MAFIA_VERDICT'
   | 'GAME_OVER';
 
 /**
@@ -62,8 +73,12 @@ export interface RoomView {
   deadline: number | null;
   /** The theme picked in the lobby (used by the next game). */
   theme: ThemeChoice;
-  /** Null in the lobby. */
+  /** Which game the room plays (picked in the lobby). */
+  mode: GameMode;
+  /** Party mode: null in the lobby. */
   game: GameView | null;
+  /** Mafia mode: null in the lobby. */
+  mafia: MafiaView | null;
 }
 
 export interface GameView {
@@ -138,6 +153,8 @@ export interface MeView {
     /** In FINAL everyone votes, but not for their own answer. */
     myAnswerId: string | null;
   } | null;
+  /** Mafia mode: this player's secret role and what they may do now. */
+  mafia: MafiaMeView | null;
 }
 
 export type SessionEndReason = 'KICKED' | 'REPLACED' | 'ROOM_CLOSED';

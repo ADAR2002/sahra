@@ -55,6 +55,24 @@ function setup(llmOn = true) {
 }
 
 describe('CommentaryService', () => {
+  it('narrates Mafia with its own prompt', async () => {
+    const { mock, speak } = setup();
+    const line = await speak('ABCD', {
+      moment: 'MAFIA_DAWN',
+      round: 2,
+      outcome: 'KILLED',
+      out: { name: 'ليلى', role: 'VILLAGER' },
+      votes: [],
+      alive: ['سامي', 'رامي'],
+      mafiaLeft: 1,
+      winner: null,
+      mafia: [],
+    });
+    expect(mock.streamCalls[0]!.promptKey).toBe('mafia-narrator.v1');
+    expect(line).toMatchObject({ moment: 'MAFIA_DAWN', round: 2, source: 'ai', done: true });
+    expect(line.text).toContain('ليلى');
+  });
+
   it('streams whole words as they arrive, then the finished line', async () => {
     const { mock, lines, speak } = setup();
     mock.enqueue('host', { data: 'يا سلام! سامي طار بالنقاط 🚀 مين رح يلحقو؟' });

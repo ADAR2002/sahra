@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react';
  * user touched the page, so the context starts "locked" until unlockAudio()
  * runs inside a click.
  */
-export type Cue = 'join' | 'start' | 'tick' | 'reveal' | 'truth' | 'win';
+export type Cue = 'join' | 'start' | 'tick' | 'reveal' | 'truth' | 'win' | 'night' | 'dawn';
 
 const MUTE_KEY = 'sahra:muted';
 
@@ -81,6 +81,19 @@ interface Note {
 
 // Notes (Hz): C5 523, E5 659, G5 784, C6 1047, E6 1319.
 const CUES: Record<Cue, Note[]> = {
+  // Mafia: a low, slow fall as the lights go out…
+  night: [
+    { t: 0, freq: 392, dur: 0.5, type: 'sine', gain: 0.1 },
+    { t: 0.45, freq: 311, dur: 0.5, type: 'sine', gain: 0.1 },
+    { t: 0.9, freq: 196, dur: 1.1, type: 'sine', gain: 0.1 },
+  ],
+  // …and a bright rise when the sun comes up.
+  dawn: [
+    { t: 0, freq: 392, dur: 0.15, type: 'triangle' },
+    { t: 0.15, freq: 523, dur: 0.15, type: 'triangle' },
+    { t: 0.3, freq: 659, dur: 0.15, type: 'triangle' },
+    { t: 0.45, freq: 1047, dur: 0.4, type: 'triangle' },
+  ],
   join: [
     { t: 0, freq: 659, dur: 0.08 },
     { t: 0.08, freq: 988, dur: 0.12 },

@@ -33,7 +33,9 @@ const room = (patch: Partial<RoomView>): RoomView => ({
   theme: 'random',
   serverNow: 0,
   deadline: null,
+  mode: 'PARTY',
   game: null,
+  mafia: null,
   ...patch,
 });
 
@@ -68,6 +70,14 @@ describe('soundCues', () => {
     expect(
       cues({ phase: 'MATCHUP_REVEAL', game: g }, { phase: 'MATCHUP_REVEAL', game: g }),
     ).toEqual([]);
+  });
+
+  it('Mafia: a jingle for the roles, then night falls, dawn breaks, the verdict lands', () => {
+    expect(cues({ phase: 'LOBBY' }, { phase: 'MAFIA_ROLES' })).toEqual(['start']);
+    expect(cues({ phase: 'MAFIA_ROLES' }, { phase: 'MAFIA_NIGHT' })).toEqual(['night']);
+    expect(cues({ phase: 'MAFIA_NIGHT' }, { phase: 'MAFIA_NIGHT' })).toEqual([]);
+    expect(cues({ phase: 'MAFIA_NIGHT' }, { phase: 'MAFIA_DAWN' })).toEqual(['dawn']);
+    expect(cues({ phase: 'MAFIA_VOTE' }, { phase: 'MAFIA_VERDICT' })).toEqual(['reveal']);
   });
 
   it('LIAR: dings when the truth card uncovers (it comes last)', () => {

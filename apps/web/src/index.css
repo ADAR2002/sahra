@@ -141,3 +141,27 @@ html {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
 }
+
+/* «مافيا الحارة»: the lights go out, the moon floats. */
+@keyframes night-fall {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes moon-float {
+  50% {
+    transform: translateY(-12px);
+  }
+}
+.night-fall {
+  animation: night-fall 1.2s ease-out;
+}
+.moon {
+  animation: moon-float 4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .night-fall,
+  .moon {
+    animation: none;
+  }
+}

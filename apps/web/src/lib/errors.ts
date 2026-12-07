@@ -1,5 +1,4 @@
 import type { AckErrorCode } from '@sahra/shared';
-import { MIN_PLAYERS } from '@sahra/shared';
 
 /** The server sends stable codes; the UI owns the (Syrian Arabic) wording. */
 const MESSAGES: Record<AckErrorCode, string> = {
@@ -7,7 +6,7 @@ const MESSAGES: Record<AckErrorCode, string> = {
   ROOM_FULL: 'الغرفة مليانة، ما بقى في محل',
   NAME_TAKEN: 'هالاسم مأخود، نقّي اسم تاني',
   GAME_ALREADY_STARTED: 'اللعبة بلّشت، استنّى الجولة الجاية',
-  NOT_ENOUGH_PLAYERS: `لازم يكون في ${MIN_PLAYERS} لاعبين متصلين عالأقل`,
+  NOT_ENOUGH_PLAYERS: 'ما في لاعبين متصلين كفاية لهاللعبة',
   NOT_ALLOWED: 'ما فيك تعمل هالشي',
   NOT_IN_ROOM: 'إنت مو بغرفة هلق',
   ALREADY_IN_ROOM: 'إنت أصلاً جوّا غرفة',
