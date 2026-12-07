@@ -2,6 +2,7 @@ import { type BeforeApplicationShutdown, Logger } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
+  type OnGatewayConnection,
   type OnGatewayDisconnect,
   type OnGatewayInit,
   SubscribeMessage,
@@ -30,6 +31,7 @@ import {
 import { randomInt, randomUUID } from 'node:crypto';
 import { CommentaryService } from '../commentary/commentary.service.js';
 import { ContentService } from '../content/content.service.js';
+import { MetricsService } from '../metrics/metrics.service.js';
 import { ModerationService } from '../moderation/moderation.service.js';
 import type { Actor, RoomEffect, RoomEvent, RoomState } from '../game/room.state.js';
 import { toMeView, toRoomView } from '../game/room.view.js';
@@ -49,7 +51,9 @@ const channel = (roomCode: string) => `room:${roomCode}`;
  * production nginx serves web + API from one origin. Same origin = no CORS.
  */
 @WebSocketGateway()
-export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeApplicationShutdown {
+export class GameGateway
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, BeforeApplicationShutdown
+{
   private readonly logger = new Logger(GameGateway.name);
   private shuttingDown = false;
 
@@ -60,6 +64,7 @@ export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeAp
     private readonly content: ContentService,
     private readonly moderation: ModerationService,
     private readonly commentary: CommentaryService,
+    private readonly metrics: MetricsService,
   ) {}
 
   // ── connection lifecycle ────────────────────────────────────────────────
@@ -78,7 +83,12 @@ export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeAp
     this.shuttingDown = true;
   }
 
+  handleConnection(): void {
+    this.metrics.socketConnected();
+  }
+
   handleDisconnect(socket: AppSocket): void {
+    this.metrics.socketDisconnected();
     const session = socket.data.session;
     if (!session || this.shuttingDown) return;
     void this.rooms
@@ -264,6 +274,7 @@ export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeAp
         pack: await this.content.packForGame(state.theme, state.usedPackIds),
         trivia: await this.content.triviaForGame(state.usedPackIds),
       }));
+      this.metrics.gameStarted();
       const game = result.state.game;
       this.logger.log(
         `room ${session.roomCode} started with ${game?.packSource} pack "${game?.packTitle}"`,
@@ -362,6 +373,7 @@ export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeAp
           .speak(roomCode, effect.facts, (line) =>
             this.server.to(channel(roomCode)).emit('commentary:line', line),
           )
+          .then((line) => this.metrics.hostLine(line.source))
           .catch((err: unknown) => this.logger.error('host line failed', err));
         return;
       }

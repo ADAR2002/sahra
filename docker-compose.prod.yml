@@ -1,0 +1,77 @@
+# Production: one VPS, everything in Docker. See DEPLOY.md.
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+# Only nginx (`web`) is reachable from outside; redis and the server stay on
+# the private compose network.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    logging: *logging
+
+  server:
+    build:
+      context: .
+      target: server
+    image: sahra-server
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      SERVER_PORT: 3000
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    # A real init as PID 1: forwards SIGTERM so the server closes rooms cleanly.
+    init: true
+    restart: unless-stopped
+    logging: *logging
+
+  web:
+    build:
+      context: .
+      target: web
+    image: sahra-web
+    environment:
+      DOMAIN: ${DOMAIN:-}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - letsencrypt:/etc/letsencrypt:ro
+      - certbot-www:/var/www/certbot:ro
+    depends_on:
+      server:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  # Renews the certificate when it's close to expiring (checks twice a day).
+  certbot:
+    image: certbot/certbot:latest
+    entrypoint: ['/bin/sh', '/renew-loop.sh']
+    volumes:
+      - ./deploy/certbot-renew-loop.sh:/renew-loop.sh:ro
+      - letsencrypt:/etc/letsencrypt
+      - certbot-www:/var/www/certbot
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  redis-data:
+  letsencrypt:
+  certbot-www:

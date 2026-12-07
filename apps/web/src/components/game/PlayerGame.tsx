@@ -1,5 +1,6 @@
 import { ANSWER_MAX_LENGTH, answerTextSchema, type MeView, type RoomView } from '@sahra/shared';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, type ReactNode, useState } from 'react';
+import { useBuzz } from '../../hooks/useDevice';
 import { errorMessage } from '../../lib/errors';
 import { castVote, restartGame, submitAnswer } from '../../lib/room-actions';
 import { Countdown } from '../Countdown';
@@ -19,9 +20,13 @@ export function PlayerGame({
 }) {
   const game = room.game;
   const player = room.players.find((p) => p.id === meId);
-  if (!game || !player) return null;
   // Ignore a private view left over from another seat (e.g. a tab that switched seats).
   const mine = me?.playerId === meId ? me : null;
+  const needsYou =
+    (room.phase === 'ANSWERING' && (mine?.prompts.some((p) => p.answer === null) ?? false)) ||
+    (room.phase === 'VOTING' && !!mine?.voting?.canVote && !mine.voting.myVote);
+  useBuzz(needsYou);
+  if (!game || !player) return null;
 
   return (
     <div className="flex w-full max-w-sm flex-col items-center gap-6">
@@ -156,12 +161,27 @@ function AnswerForm({
     if (!res.ok) setError(errorMessage(res.error.code));
   };
 
+  // Answers are one line: Enter sends (Shift+Enter still makes a new line).
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      e.currentTarget.form?.requestSubmit();
+    }
+  };
+
   return (
     <form onSubmit={(e) => void onSubmit(e)} className="flex w-full flex-col gap-4">
       <PromptText text={text} className="text-center text-2xl" />
       <textarea
         value={answer}
         onChange={(e) => setAnswer(e.target.value)}
+        onKeyDown={onKeyDown}
+        // The phone keyboard covers half the screen: keep the box in view.
+        onFocus={(e) => {
+          const box = e.currentTarget;
+          setTimeout(() => box.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 300);
+        }}
+        enterKeyHint="send"
         rows={3}
         maxLength={ANSWER_MAX_LENGTH * 2 /* emoji are 2 UTF-16 units; zod checks the real limit */}
         placeholder={liar ? 'اكتب جواب كذّاب بس بينصدّق…' : 'اكتب جوابك الهضامة هون…'}

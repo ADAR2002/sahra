@@ -9,6 +9,7 @@ apps/server/review/
 .env
 .env.*
 !.env.example
+!.env.production.example
 
 # logs & OS/editor noise
 *.log

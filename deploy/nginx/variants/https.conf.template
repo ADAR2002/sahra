@@ -1,0 +1,32 @@
+# Production: HTTPS for ${DOMAIN}, certificates from Let's Encrypt (certbot).
+# The nginx image fills in ${DOMAIN} at start (envsubst); nginx's own $variables stay.
+include /etc/nginx/snippets/http-common.conf;
+
+server {
+    listen 80 default_server;
+    server_name ${DOMAIN};
+
+    # Let's Encrypt renews by fetching a file from here.
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl default_server;
+    http2 on;
+    server_name ${DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    include /etc/nginx/snippets/security-headers.conf;
+    include /etc/nginx/snippets/sahra-app.conf;
+}

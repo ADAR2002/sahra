@@ -84,3 +84,60 @@ body {
     animation: none;
   }
 }
+
+/* Countdown: each of the last seconds pops in. */
+@keyframes countdown-pop {
+  from {
+    transform: scale(1.5);
+  }
+  to {
+    transform: none;
+  }
+}
+
+.countdown-pop {
+  display: inline-block;
+  animation: countdown-pop 0.3s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .countdown-pop {
+    animation: none;
+  }
+}
+
+/* Game over: confetti falls over the whole screen, twice, then stops. */
+.confetti {
+  @apply pointer-events-none fixed inset-0 overflow-hidden;
+}
+.confetti span {
+  position: absolute;
+  top: -5%;
+  border-radius: 2px;
+  animation-name: confetti-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: 2;
+  animation-fill-mode: both;
+}
+
+@keyframes confetti-fall {
+  from {
+    transform: translateY(0) rotate(0deg);
+  }
+  to {
+    transform: translateY(110vh) rotate(720deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti {
+    display: none;
+  }
+}
+
+/* Phones: no double-tap zoom delay, no grey flash on tap, no pull-to-refresh mid-game. */
+html {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}

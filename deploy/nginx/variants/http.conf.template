@@ -1,0 +1,14 @@
+# Plain HTTP: trying the production images locally, or a fresh server that
+# has no certificate yet (Let's Encrypt can already reach the challenge dir).
+include /etc/nginx/snippets/http-common.conf;
+
+server {
+    listen 80 default_server;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    include /etc/nginx/snippets/security-headers.conf;
+    include /etc/nginx/snippets/sahra-app.conf;
+}

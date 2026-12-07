@@ -1,12 +1,24 @@
-import type { AnswerKind, AnswerView, GameView, MatchupView, RoomView } from '@sahra/shared';
-import { type ReactNode, useState } from 'react';
+import type { AnswerView, GameView, MatchupView, PlayerView, RoomView } from '@sahra/shared';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../../lib/errors';
 import { restartGame } from '../../lib/room-actions';
+import { useFlip } from '../../lib/motion';
+import { Confetti } from '../Confetti';
 import { Countdown } from '../Countdown';
+import { CountUp } from '../CountUp';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { PromptText } from '../PromptText';
 import { HostCommentary } from './HostCommentary';
-import { MEDALS, playerById, ranked, roundEmoji, roundHint, roundTitle } from './game-utils';
+import {
+  MEDALS,
+  playerById,
+  ranked,
+  REVEAL_ORDER,
+  REVEAL_STEP_S,
+  roundEmoji,
+  roundHint,
+  roundTitle,
+} from './game-utils';
 
 /** The shared screen during a game: one view per phase. */
 export function HostGame({ room }: { room: RoomView }) {
@@ -33,7 +45,7 @@ export function HostGame({ room }: { room: RoomView }) {
     case 'ANSWERING':
       return (
         <Stage>
-          <Countdown deadline={room.deadline} />
+          <Countdown deadline={room.deadline} tick />
           <h1 className="text-6xl font-extrabold">
             {game.roundKind === 'LIAR' ? 'اكتبوا كذباتكن عالموبايل! 🤥' : 'جاوبوا عموبايلاتكن! 📱'}
           </h1>
@@ -76,7 +88,7 @@ export function HostGame({ room }: { room: RoomView }) {
         <Stage>
           <h1 className="text-6xl font-extrabold">نتايج {roundTitle(game).replace('!', '')}</h1>
           <HostCommentary moment="ROUND_END" round={game.round} />
-          <Scoreboard room={room} />
+          <Scoreboard room={room} animate />
         </Stage>
       );
 
@@ -87,10 +99,6 @@ export function HostGame({ room }: { room: RoomView }) {
       return null;
   }
 }
-
-/** LIAR reveal order: players' fakes, then the AI's fake, the truth last. */
-const REVEAL_ORDER: Record<AnswerKind, number> = { PLAYER: 0, DECOY: 1, TRUTH: 2 };
-const REVEAL_STEP_S = 1.2;
 
 function MatchupScreen({
   room,
@@ -118,7 +126,7 @@ function MatchupScreen({
     <main className="flex min-h-full flex-col gap-8 p-10">
       <header className="flex items-center justify-between gap-6">
         <span className="text-2xl text-indigo-300 tabular-nums">{label}</span>
-        {!revealed && <Countdown deadline={room.deadline} size="sm" />}
+        {!revealed && <Countdown deadline={room.deadline} size="sm" tick />}
       </header>
 
       <PromptText text={matchup.prompt} className="text-center text-5xl" />
@@ -281,24 +289,57 @@ function LiarCard({
   );
 }
 
-function Scoreboard({ room }: { room: RoomView }) {
+/** How long the board shows the old order before sliding into the new one. */
+const SETTLE_MS = 900;
+
+/**
+ * Standings. With `animate` (after a round) it opens in the order from BEFORE
+ * this round's points, then the rows slide into the new order while the
+ * scores count up: you see who overtook whom.
+ */
+function Scoreboard({ room, animate = false }: { room: RoomView; animate?: boolean }) {
   const roundPoints = room.game?.roundPoints ?? {};
+  const [settled, setSettled] = useState(!animate);
+  const list = useRef<HTMLOListElement>(null);
+
+  useEffect(() => {
+    if (settled) return;
+    const timer = setTimeout(() => setSettled(true), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [settled]);
+
+  const before = (p: PlayerView) => p.score - (roundPoints[p.id] ?? 0);
+  const rows = settled
+    ? ranked(room.players)
+    : ranked(room.players.map((p) => ({ ...p, score: before(p) })));
+  useFlip(list, rows.map((r) => r.player.id).join());
+
   return (
-    <ol className="flex w-full max-w-3xl flex-col gap-3">
-      {ranked(room.players).map(({ player, rank }) => (
-        <li
-          key={player.id}
-          className="flex items-center gap-4 rounded-2xl bg-indigo-900/60 px-6 py-3 text-3xl"
-        >
-          <span className="w-12 text-indigo-300 tabular-nums">{MEDALS[rank - 1] ?? rank}</span>
-          <PlayerAvatar player={player} size="sm" />
-          <span className="flex-1 truncate font-bold">{player.nickname}</span>
-          {(roundPoints[player.id] ?? 0) > 0 && (
-            <Points value={roundPoints[player.id] ?? 0} className="text-2xl text-emerald-300" />
-          )}
-          <span className="w-28 text-end font-extrabold tabular-nums">{player.score}</span>
-        </li>
-      ))}
+    <ol ref={list} className="flex w-full max-w-3xl flex-col gap-3">
+      {rows.map(({ player, rank }) => {
+        const real = room.players.find((p) => p.id === player.id)!;
+        return (
+          <li
+            key={player.id}
+            data-flip-id={player.id}
+            className="flex items-center gap-4 rounded-2xl bg-indigo-900/60 px-6 py-3 text-3xl"
+          >
+            <span className="w-12 text-indigo-300 tabular-nums">{MEDALS[rank - 1] ?? rank}</span>
+            <PlayerAvatar player={real} size="sm" />
+            <span className="flex-1 truncate font-bold">{real.nickname}</span>
+            {(roundPoints[real.id] ?? 0) > 0 && (
+              <Points value={roundPoints[real.id] ?? 0} className="text-2xl text-emerald-300" />
+            )}
+            <span className="w-28 text-end font-extrabold">
+              {animate ? (
+                <CountUp from={before(real)} to={real.score} delayMs={SETTLE_MS} />
+              ) : (
+                <span className="tabular-nums">{real.score}</span>
+              )}
+            </span>
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -314,6 +355,7 @@ function GameOver({ room }: { room: RoomView }) {
 
   return (
     <Stage tight>
+      <Confetti />
       <p className="text-4xl text-indigo-300">خلصت السهرة!</p>
       <div className="flex gap-10">
         {top.map(({ player }) => (

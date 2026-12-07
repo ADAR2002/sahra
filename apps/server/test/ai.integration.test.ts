@@ -61,6 +61,7 @@ function suite(llm: 'off' | 'mock') {
     setup,
     connect,
     playSilentGame,
+    metrics: async () => (await fetch(`${server.url}/api/metrics`)).text(),
     content: () => server.app.get(ContentService),
     store: () => server.app.get(PackStore),
     mock: () => server.app.get<symbol, MockLlmProvider>(LLM_PROVIDER),
@@ -168,6 +169,22 @@ describe('AI host «الحكواتي» (integration, mock model)', () => {
     expect(growing.length).toBeGreaterThan(2);
     expect(first.text.startsWith(growing.at(-1)!)).toBe(true);
     expect(first.text).toContain('تجريبي');
+  }, 20_000);
+
+  it('counts games and host lines in /api/metrics', async () => {
+    const { host } = await t.setup();
+    await t.playSilentGame(host);
+    const text = await t.metrics();
+    const value = (name: string) =>
+      Number(
+        text
+          .split('\n')
+          .find((line) => line.startsWith(`${name} `))
+          ?.slice(name.length + 1),
+      );
+    expect(value('sahra_games_started_total')).toBeGreaterThanOrEqual(1);
+    expect(value('sahra_host_lines_total{source="ai"}')).toBeGreaterThanOrEqual(4);
+    expect(value('sahra_llm_calls_total')).toBeGreaterThanOrEqual(4);
   }, 20_000);
 
   it('a reloaded host screen gets the last line back', async () => {

@@ -1,0 +1,13 @@
+# Keep the build context small, and secrets out of every image.
+**/node_modules
+**/dist
+**/coverage
+**/*.log
+**/*.tsbuildinfo
+.git
+.claude
+.env
+.env.*
+**/.env
+**/.env.*
+apps/server/review

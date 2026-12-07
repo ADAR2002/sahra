@@ -3,11 +3,13 @@
 An Arabic (Syrian dialect), AI-powered party game for gatherings. One shared screen shows the game;
 everyone plays from their phone's browser. No installs, no accounts.
 
-> Status: **Phase 5: «الحكواتي», the AI host.** A full game: 3 rounds (a pair round ×1, a
-> trivia bluff round ×2, then a final where everyone answers ×3), voting, reveals, scores, a winner,
-> and "play again". The host picks a theme in the lobby; Claude writes and reviews themed prompt
-> packs and fact-checked trivia ahead of time, and the built-in Syrian packs are the fallback.
-> Between rounds and at the end, an AI host comments on the game, word by word, on the TV.
+> Status: **Phase 6: polish and deploy, all phases done.** A full game: 3 rounds (a pair round ×1,
+> a trivia bluff round ×2, then a final where everyone answers ×3), voting, reveals, scores, a
+> winner, and "play again". The host picks a theme in the lobby; Claude writes and reviews themed
+> prompt packs and fact-checked trivia ahead of time, and the built-in Syrian packs are the
+> fallback. Between rounds and at the end, an AI host comments on the game, word by word, on the TV.
+> The TV plays sounds and animates the scores; phones stay awake and buzz when it's their turn.
+> Ships as two Docker images behind nginx with HTTPS: see [DEPLOY.md](DEPLOY.md).
 
 ## How a game goes
 
@@ -38,7 +40,10 @@ apps/
   web/        React 19 + Vite 8 + Tailwind 4, RTL                → http://localhost:5173
 packages/
   shared/     Socket event contracts, zod schemas, shared types (built with tsup)
-docker-compose.yml   Redis 7 on host port 6390
+deploy/       nginx config and the first-certificate script (see DEPLOY.md)
+docker-compose.yml          Redis 7 on host port 6390 (development)
+docker-compose.prod.yml     Production: redis + server + nginx + certbot
+Dockerfile                  Two images: `server` and `web` (nginx + the built app)
 ```
 
 Everything is ESM (`"type": "module"`). In server code, relative imports end in `.js`
@@ -177,6 +182,27 @@ last reveal of a round → reducer emits COMMENTARY(facts) → gateway → Comme
   ready-made line (`src/commentary/fallback-lines.ts`).
 - **Model:** `LLM_HOST_MODEL` (default `claude-haiku-5-5`, fast and cheap, thinking off). Costs are
   logged per room: `HGETALL sahra:usage:host:<CODE>`.
+
+## Polish: sounds, motion, phones
+
+- **Sounds** are made in the browser (Web Audio oscillators, no audio files): a pop when a player
+  joins, a jingle at each round, a tick in the last 5 seconds, a whoosh per reveal, a ding when the
+  truth uncovers, a fanfare at the end. `soundCues(prev, next)` in
+  `apps/web/src/components/game/host-sounds.ts` is a pure function of two room snapshots, so each
+  cue plays once. Browsers block audio until a click: the first click anywhere unlocks it, and
+  the 🔊 button mutes (remembered in `localStorage`).
+- **Motion:** results open in the order before the round, then rows slide to the new order (FLIP,
+  `useFlip` in `src/lib/motion.ts`) while scores count up; confetti at game over. Everything
+  respects the OS "reduce motion" setting.
+- **Phones:** the screen stays on during a game (Wake Lock API, HTTPS only), a short buzz when
+  it's your turn, Enter sends an answer, and the answer box scrolls above the keyboard.
+
+## Logs and metrics
+
+- In production (`NODE_ENV=production`) the server logs one JSON object per line.
+- `GET /api/metrics` returns Prometheus text: connected sockets, games running and started, host
+  lines (AI vs ready-made), model calls, failures and spend, memory. nginx blocks it from the
+  internet; read it on the server (see DEPLOY.md).
 
 ## Scripts (run from the repo root)
 

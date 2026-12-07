@@ -1,0 +1,21 @@
+# Try the production images on your own machine, plain HTTP on port 8080:
+#   docker compose -f docker-compose.prod.yml -f docker-compose.local.yml up -d --build
+# then open http://localhost:8080. Needs no .env.production.
+
+name: sahra-local
+
+services:
+  server:
+    env_file: !reset []
+    environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-off}
+      GAME_TIME_SCALE: ${GAME_TIME_SCALE:-1}
+
+  web:
+    environment:
+      SAHRA_TLS: 'off'
+    ports: !override
+      - '8080:80'
+
+  certbot:
+    profiles: [never]

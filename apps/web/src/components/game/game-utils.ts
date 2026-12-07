@@ -1,4 +1,4 @@
-import type { GameView, MatchupView, PlayerView, RoomView } from '@sahra/shared';
+import type { AnswerKind, GameView, MatchupView, PlayerView, RoomView } from '@sahra/shared';
 
 export const playerById = (room: RoomView, id: string): PlayerView | undefined =>
   room.players.find((p) => p.id === id);
@@ -54,3 +54,8 @@ export function myRevealPoints(matchup: MatchupView | null | undefined, meId: st
 }
 
 export const MEDALS = ['🥇', '🥈', '🥉'];
+
+/** LIAR reveal order on the host: players' fakes, then the AI's fake, the truth last. */
+export const REVEAL_ORDER: Record<AnswerKind, number> = { PLAYER: 0, DECOY: 1, TRUTH: 2 };
+/** Seconds between two LIAR cards uncovering. */
+export const REVEAL_STEP_S = 1.2;

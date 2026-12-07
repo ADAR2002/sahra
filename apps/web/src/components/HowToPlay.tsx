@@ -1,0 +1,69 @@
+/** «كيف منلعب؟»: the whole game in three cards, one per round. */
+const ROUNDS = [
+  {
+    emoji: '🎬',
+    title: 'كمّل المثل',
+    text: 'كل سؤال إلو لاعبين اتنين بيكمّلوه بأهضم جواب، والباقيين بيصوّتوا.',
+  },
+  {
+    emoji: '🤥',
+    title: 'مين الكذّاب؟ ×2',
+    text: 'معلومة غريبة بس حقيقية: اكتب كذبة بتنصدّق، وبعدين دوّر عالجواب الصح بين الكذبات.',
+  },
+  {
+    emoji: '🔥',
+    title: 'الجولة الأخيرة ×3',
+    text: 'كلكن بتجاوبوا عنفس السؤال وكلكن بتصوّتوا. يلّي معو أكتر نقاط بيربح!',
+  },
+] as const;
+
+/** Host lobby: three cards in a row. */
+export function HowToPlayCards() {
+  return (
+    <section aria-labelledby="how-to-play" className="flex flex-col gap-3">
+      <h2 id="how-to-play" className="text-2xl font-bold">
+        كيف منلعب؟
+      </h2>
+      <ol className="grid gap-4 md:grid-cols-3">
+        {ROUNDS.map((r, i) => (
+          <li key={r.title} className="flex gap-3 rounded-2xl bg-indigo-900/40 p-4">
+            <span className="text-4xl" aria-hidden="true">
+              {r.emoji}
+            </span>
+            <div>
+              <p className="text-xl font-bold">
+                {i + 1}. {r.title}
+              </p>
+              <p className="text-indigo-200">{r.text}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** Phone lobby: folded away until tapped (native <details>, no state). */
+export function HowToPlayDetails() {
+  return (
+    <details className="w-full rounded-2xl bg-indigo-900/50 px-4 py-3">
+      <summary className="cursor-pointer py-1 text-lg font-bold">كيف منلعب؟ 🤔</summary>
+      <ol className="mt-3 flex flex-col gap-3">
+        {ROUNDS.map((r) => (
+          <li key={r.title} className="flex gap-3">
+            <span className="text-3xl" aria-hidden="true">
+              {r.emoji}
+            </span>
+            <div>
+              <p className="font-bold">{r.title}</p>
+              <p className="text-sm text-indigo-200">{r.text}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-3 text-sm text-indigo-300">
+        كل شي بيصير من موبايلك، وبتتابعوا عالشاشة الكبيرة 📺
+      </p>
+    </details>
+  );
+}

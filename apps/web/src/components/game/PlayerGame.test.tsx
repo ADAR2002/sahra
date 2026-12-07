@@ -68,6 +68,28 @@ describe('PlayerGame: answering', () => {
     await waitFor(() => expect(submitAnswer).toHaveBeenCalledWith('p1', 'الدار طبعاً'));
   });
 
+  it('Enter sends the answer; Shift+Enter is just a new line', async () => {
+    render(<PlayerGame room={room({})} me={me({ prompts })} meId="a" />);
+    const box = screen.getByLabelText('جوابك');
+    fireEvent.change(box, { target: { value: 'الدار' } });
+    fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+    expect(submitAnswer).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(submitAnswer).toHaveBeenCalledWith('p1', 'الدار'));
+  });
+
+  it('buzzes when it becomes your turn, not on every update', () => {
+    const vibrate = vi.fn();
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true });
+    const { rerender } = render(
+      <PlayerGame room={room({ phase: 'ROUND_INTRO' })} me={me({ prompts })} meId="a" />,
+    );
+    expect(vibrate).not.toHaveBeenCalled();
+    rerender(<PlayerGame room={room({})} me={me({ prompts })} meId="a" />);
+    rerender(<PlayerGame room={room({ version: 6 })} me={me({ prompts })} meId="a" />);
+    expect(vibrate).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the text and asks for a nicer answer when the filter blocks it', async () => {
     vi.mocked(submitAnswer).mockResolvedValueOnce({
       ok: false,

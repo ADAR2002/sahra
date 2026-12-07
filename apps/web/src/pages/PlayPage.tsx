@@ -10,8 +10,10 @@ import { type FormEvent, type ReactNode, useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ConnectionBadge } from '../components/ConnectionBadge';
 import { PlayerGame } from '../components/game/PlayerGame';
+import { HowToPlayDetails } from '../components/HowToPlay';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { themeLabel } from '../components/ThemePicker';
+import { useWakeLock } from '../hooks/useDevice';
 import { useOnConnect } from '../hooks/useOnConnect';
 import { errorMessage } from '../lib/errors';
 import { joinRoom, leaveRoom, rejoinAsPlayer, resumeThisTab, startGame } from '../lib/room-actions';
@@ -29,6 +31,8 @@ export function PlayPage() {
     void resumeThisTab().finally(() => setResuming(false));
   }, []);
   useOnConnect(resume);
+  // In a room, the phone must not fall asleep between turns.
+  useWakeLock(room !== null && session !== null);
 
   if (ended) return <SessionEnded reason={ended} />;
 
@@ -193,6 +197,7 @@ function PlayerLobby({ room, meId }: { room: RoomView; meId: string }) {
         {room.players.length}/{MAX_PLAYERS} لاعبين
       </p>
       <p className="text-indigo-200">موضوع السهرة: {themeLabel(room.theme)}</p>
+      <HowToPlayDetails />
 
       {me.isVip ? (
         <div className="flex w-full flex-col items-center gap-2">
@@ -223,7 +228,7 @@ function PlayerLobby({ room, meId }: { room: RoomView; meId: string }) {
       <button
         type="button"
         onClick={() => void onLeave()}
-        className="text-sm text-indigo-400 underline"
+        className="px-4 py-3 text-sm text-indigo-400 underline"
       >
         اطلع من الغرفة
       </button>
@@ -253,7 +258,8 @@ function SessionEnded({ reason }: { reason: 'KICKED' | 'REPLACED' | 'ROOM_CLOSED
 
 function Screen({ children }: { children: ReactNode }) {
   return (
-    <main className="flex min-h-full flex-col items-center justify-center gap-6 p-6">
+    // Padding clears the notch and the home bar (viewport-fit=cover in index.html).
+    <main className="flex min-h-full flex-col items-center justify-center gap-6 px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       {children}
       <ConnectionBadge />
     </main>

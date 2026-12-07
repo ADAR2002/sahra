@@ -24,6 +24,20 @@ describe('server (integration)', () => {
     expect(await res.json()).toMatchObject({ status: 'ok', redis: 'up' });
   });
 
+  it('GET /api/metrics counts sockets and games, in the Prometheus text format', async () => {
+    const host = await TestClient.connect(server.url);
+    clients.push(host);
+    const res = await fetch(`${server.url}/api/metrics`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toMatch(/^text\/plain/);
+    const text = await res.text();
+    expect(text).toMatch(/^# TYPE sahra_sockets_connected gauge$/m);
+    expect(Number(/^sahra_sockets_connected (\d+)$/m.exec(text)?.[1])).toBeGreaterThanOrEqual(1);
+    expect(text).toMatch(/^sahra_games_started_total 0$/m);
+    expect(text).toMatch(/^sahra_host_lines_total\{source="ai"\} 0$/m);
+    expect(text).toMatch(/^sahra_llm_cost_usd_total \d+\.\d{6}$/m);
+  });
+
   it('answers a typed ping with a pong ack', async () => {
     const client = await TestClient.connect(server.url);
     clients.push(client);

@@ -65,6 +65,11 @@ export class RoomStore {
     return out;
   }
 
+  /** Rooms with a running phase timer, i.e. games in progress (the lobby has none). */
+  async countTimed(): Promise<number> {
+    return this.redis.zcard(DEADLINES);
+  }
+
   /** For rooms that expired while a deadline was still indexed. */
   async removeDeadline(code: string): Promise<void> {
     await this.redis.zrem(DEADLINES, code);

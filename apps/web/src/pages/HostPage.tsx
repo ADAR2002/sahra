@@ -1,14 +1,19 @@
 import { MAX_PLAYERS, MIN_PLAYERS, type PlayerView, type RoomView } from '@sahra/shared';
 import { QRCodeSVG } from 'qrcode.react';
-import { type ReactNode, useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { ConnectionBadge } from '../components/ConnectionBadge';
 import { HostGame } from '../components/game/HostGame';
+import { HowToPlayCards } from '../components/HowToPlay';
+import { useHostSounds } from '../components/game/host-sounds';
 import { PlayerAvatar } from '../components/PlayerAvatar';
+import { SoundToggle } from '../components/SoundToggle';
 import { ThemePicker } from '../components/ThemePicker';
+import { useWakeLock } from '../hooks/useDevice';
 import { useOnConnect } from '../hooks/useOnConnect';
 import { errorMessage } from '../lib/errors';
 import { ensureHostRoom, kickPlayer, startGame } from '../lib/room-actions';
 import { useRoom } from '../lib/room-store';
+import { unlockAudio } from '../lib/sound';
 
 /** The shared TV/laptop screen. */
 export function HostPage() {
@@ -20,6 +25,13 @@ export function HostPage() {
     void ensureHostRoom().then((res) => setError(res.ok ? null : errorMessage(res.error.code)));
   }, []);
   useOnConnect(connect);
+  useHostSounds(room);
+  useWakeLock(room !== null); // a laptop as the TV screen must not go to sleep mid-game
+  // Browsers allow sound only after a click: any click on this screen unlocks it.
+  useEffect(() => {
+    window.addEventListener('pointerdown', unlockAudio);
+    return () => window.removeEventListener('pointerdown', unlockAudio);
+  }, []);
 
   if (ended === 'REPLACED') {
     return (
@@ -36,7 +48,14 @@ export function HostPage() {
       </Centered>
     );
   }
-  if (room.phase !== 'LOBBY') return <HostGame room={room} />;
+  if (room.phase !== 'LOBBY') {
+    return (
+      <>
+        <HostGame room={room} />
+        <SoundToggle className="fixed start-4 bottom-4 opacity-60 hover:opacity-100" />
+      </>
+    );
+  }
   return <HostLobby room={room} />;
 }
 
@@ -92,9 +111,16 @@ function HostLobby({ room }: { room: RoomView }) {
                 ? 'أو خلّي صاحب التاج 👑 يبلّش من موبايله'
                 : `ناطرين ${MIN_PLAYERS - connectedCount} لاعبين كمان عالأقل…`)}
           </p>
-          <ConnectionBadge />
+          <div className="flex items-center gap-3">
+            <SoundToggle />
+            <ConnectionBadge />
+          </div>
         </footer>
       </section>
+
+      <div className="lg:col-span-2">
+        <HowToPlayCards />
+      </div>
     </main>
   );
 }
@@ -104,7 +130,7 @@ function PlayerSlot({ player }: { player: PlayerView }) {
     if (window.confirm(`أكيد بدك تطلّع «${player.nickname}» من الغرفة؟`)) void kickPlayer(player.id);
   };
   return (
-    <li className="group relative flex h-36 flex-col items-center justify-center gap-2 rounded-2xl bg-indigo-900/60 p-3">
+    <li className="group reveal-in relative flex h-36 flex-col items-center justify-center gap-2 rounded-2xl bg-indigo-900/60 p-3">
       <PlayerAvatar player={player} />
       <span className="max-w-full truncate text-xl font-bold">{player.nickname}</span>
       {!player.connected && <span className="text-sm text-rose-300">مقطوع</span>}
