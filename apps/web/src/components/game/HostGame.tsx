@@ -1,4 +1,4 @@
-import type { AnswerView, MatchupView, RoomView } from '@sahra/shared';
+import type { AnswerView, GameView, MatchupView, RoomView } from '@sahra/shared';
 import { type ReactNode, useState } from 'react';
 import { errorMessage } from '../../lib/errors';
 import { restartGame } from '../../lib/room-actions';
@@ -19,6 +19,7 @@ export function HostGame({ room }: { room: RoomView }) {
           <p className="text-3xl text-indigo-300">{game.roundKind === 'FINAL' ? '🔥' : '🎬'}</p>
           <h1 className="text-8xl font-extrabold">{roundTitle(game)}</h1>
           <p className="text-3xl text-indigo-200">{roundHint(game)}</p>
+          <PackBadge pack={game.pack} />
           {game.multiplier > 1 && (
             <p className="rounded-full bg-amber-400 px-8 py-2 text-4xl font-extrabold text-indigo-950">
               النقاط ×{game.multiplier}
@@ -240,6 +241,20 @@ function GameOver({ room }: { room: RoomView }) {
       </button>
       {error && <p className="text-rose-300">{error}</p>}
     </Stage>
+  );
+}
+
+/** Which pack this game plays, and whether the AI wrote it. */
+function PackBadge({ pack }: { pack: GameView['pack'] }) {
+  return (
+    <p className="flex items-center gap-3 text-2xl text-indigo-300">
+      {pack.title}
+      {pack.source === 'ai' && (
+        <span className="rounded-full bg-fuchsia-500/20 px-3 py-1 text-lg font-bold text-fuchsia-200">
+          ✨ AI
+        </span>
+      )}
+    </p>
   );
 }
 

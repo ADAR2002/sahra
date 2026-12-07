@@ -9,9 +9,12 @@
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:live": "vitest run --config vitest.live.config.ts",
+    "gen:packs": "nest build && node dist/scripts/gen-packs.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@nestjs/common": "^12.6.3",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.6.3",

@@ -33,6 +33,9 @@ export interface ServerOptions {
   prefix?: string;
   /** GAME_TIME_SCALE: 0.01 turns a 60s phase into 0.6s. */
   timeScale?: number;
+  /** Which fake model to use. Never 'anthropic': tests must not spend money. */
+  llm?: 'off' | 'mock';
+  packsPerTheme?: number;
 }
 
 /**
@@ -51,6 +54,9 @@ export async function startServer(options: ServerOptions = {}): Promise<TestServ
     REDIS_KEY_PREFIX: prefix,
     ROOM_TTL_SECONDS: '120',
     GAME_TIME_SCALE: String(options.timeScale ?? 1),
+    // Forced, whatever .env says (ConfigModule copies .env into process.env).
+    LLM_PROVIDER: options.llm ?? 'off',
+    PACKS_PER_THEME: String(options.packsPerTheme ?? 1),
   });
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(ConfigService)

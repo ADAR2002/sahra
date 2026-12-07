@@ -1,5 +1,5 @@
 import { MAX_PLAYERS } from '@sahra/shared';
-import { applyGameEvent, settleAfterConnectionChange } from './flow.js';
+import { applyGameEvent, isHostOrVip, settleAfterConnectionChange } from './flow.js';
 import { type GameError, gameError } from './room.errors.js';
 import {
   type PlayerState,
@@ -30,6 +30,8 @@ export function createRoom(input: CreateRoomInput, ctx: RoomContext): RoomState 
     hostSocketId: input.hostSocketId,
     deadline: null,
     game: null,
+    theme: 'random',
+    usedPackIds: [],
     createdAt: ctx.now,
     updatedAt: ctx.now,
     version: 1,
@@ -121,6 +123,15 @@ export function reduce(state: RoomState, event: RoomEvent, ctx: RoomContext): Re
         ? [{ type: 'END_SESSION', socketId: target.socketId, reason: 'KICKED' }]
         : [];
       return done(removePlayer(state, target.id), ctx, effects);
+    }
+
+    case 'THEME_SELECTED': {
+      if (!isHostOrVip(state, event.actor)) {
+        return err('NOT_ALLOWED', 'Only the host or VIP can pick the theme');
+      }
+      if (state.phase !== 'LOBBY') return err('WRONG_PHASE', 'Pick the theme in the lobby');
+      if (state.theme === event.theme) return unchanged(state);
+      return done({ ...state, theme: event.theme }, ctx);
     }
 
     // The game itself lives in flow.ts. It works on a private copy (see there).

@@ -11,6 +11,7 @@ import { useSearchParams } from 'react-router';
 import { ConnectionBadge } from '../components/ConnectionBadge';
 import { PlayerGame } from '../components/game/PlayerGame';
 import { PlayerAvatar } from '../components/PlayerAvatar';
+import { themeLabel } from '../components/ThemePicker';
 import { useOnConnect } from '../hooks/useOnConnect';
 import { errorMessage } from '../lib/errors';
 import { joinRoom, leaveRoom, rejoinAsPlayer, resumeThisTab, startGame } from '../lib/room-actions';
@@ -191,6 +192,7 @@ function PlayerLobby({ room, meId }: { room: RoomView; meId: string }) {
       <p className="text-indigo-300 tabular-nums">
         {room.players.length}/{MAX_PLAYERS} لاعبين
       </p>
+      <p className="text-indigo-200">موضوع السهرة: {themeLabel(room.theme)}</p>
 
       {me.isVip ? (
         <div className="flex w-full flex-col items-center gap-2">

@@ -26,6 +26,7 @@ function room(patch: Partial<RoomView>): RoomView {
     players: [player('a', true), player('b'), player('c')],
     hostConnected: true,
     version: 5,
+    theme: 'random',
     serverNow: Date.now(),
     deadline: Date.now() + 30_000,
     game: {
@@ -38,6 +39,7 @@ function room(patch: Partial<RoomView>): RoomView {
       matchupIndex: 0,
       matchupCount: 3,
       roundPoints: null,
+      pack: { title: 'TEST', source: 'static' },
     },
     ...patch,
   };
@@ -64,6 +66,18 @@ describe('PlayerGame: answering', () => {
     fireEvent.change(screen.getByLabelText('جوابك'), { target: { value: '  الدار   طبعاً ' } });
     fireEvent.click(screen.getByRole('button', { name: /ابعت/ }));
     await waitFor(() => expect(submitAnswer).toHaveBeenCalledWith('p1', 'الدار طبعاً'));
+  });
+
+  it('keeps the text and asks for a nicer answer when the filter blocks it', async () => {
+    vi.mocked(submitAnswer).mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'ANSWER_BLOCKED', message: 'blocked' },
+    });
+    render(<PlayerGame room={room({})} me={me({ prompts })} meId="a" />);
+    fireEvent.change(screen.getByLabelText('جوابك'), { target: { value: 'شي مو لطيف' } });
+    fireEvent.click(screen.getByRole('button', { name: /ابعت/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('جرّب جواب ألطف');
+    expect(screen.getByLabelText('جوابك')).toHaveValue('شي مو لطيف');
   });
 
   it("won't send an empty answer", () => {

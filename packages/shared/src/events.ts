@@ -1,4 +1,5 @@
 import type { Ack } from './ack.js';
+import type { RoomThemePayload } from './content.js';
 import type { MeView, RoomView, SessionEndReason } from './room.js';
 import type {
   AnswerSubmitPayload,
@@ -48,6 +49,8 @@ export interface ClientToServerEvents {
 
   // Host screen or VIP phone
   'game:start': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
+  /** Lobby: pick the theme of the next game. */
+  'room:theme': (payload: RoomThemePayload, ack: (res: Ack) => void) => void;
   /** GAME_OVER → back to the lobby with the same players, scores reset. */
   'game:restart': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
 }

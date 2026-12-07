@@ -1,4 +1,5 @@
-import type { RoomPhase, SessionEndReason } from '@sahra/shared';
+import type { RoomPhase, SessionEndReason, ThemeChoice } from '@sahra/shared';
+import type { PackSource } from '@sahra/shared';
 import type { PromptCard, PromptPack } from './content.js';
 import type { MatchupResult } from './scoring.js';
 import type { Timings } from './timings.js';
@@ -6,9 +7,9 @@ import type { Timings } from './timings.js';
 /**
  * Bump when RoomState's shape changes incompatibly. Rooms saved by an older
  * server are then treated as expired instead of crashing the new code.
- * (2 = Phase 2: deadline, game, scores.)
+ * (2 = Phase 2: deadline, game, scores. 3 = Phase 3: theme, usedPackIds.)
  */
-export const ROOM_SCHEMA = 2;
+export const ROOM_SCHEMA = 3;
 
 /**
  * Server-side truth about a room. This is what lives in Redis.
@@ -29,6 +30,9 @@ export interface RoomState {
   deadline: number | null;
   /** Null in the lobby. */
   game: GameState | null;
+  theme: ThemeChoice;
+  /** Packs this room already played, so "play again" gets fresh prompts. */
+  usedPackIds: string[];
   createdAt: number;
   updatedAt: number;
   version: number;
@@ -49,6 +53,8 @@ export interface GameState {
   /** Seeded generator state, saved after every step (see random.ts). */
   rngState: number;
   packId: string;
+  packTitle: string;
+  packSource: PackSource;
   /** The pack, shuffled once at the start. Drawn in order, so no repeats within a game. */
   deck: PromptCard[];
   deckIndex: number;
@@ -109,7 +115,8 @@ export type RoomEvent =
   | { type: 'VOTE_CAST'; playerId: string; answerId: string }
   /** A phase timer fired. Ignored unless `deadline` is still the room's current one. */
   | { type: 'DEADLINE_REACHED'; deadline: number }
-  | { type: 'GAME_RESTARTED'; actor: Actor };
+  | { type: 'GAME_RESTARTED'; actor: Actor }
+  | { type: 'THEME_SELECTED'; actor: Actor; theme: ThemeChoice };
 
 /**
  * Side effects the reducer *asks for* but doesn't perform (it does no I/O).

@@ -1,3 +1,5 @@
+import type { PackSource, ThemeChoice } from './content.js';
+
 /** 20 letters: no vowels (avoids spelling words by accident) and no O/I/L (look like 0/1). */
 export const ROOM_CODE_ALPHABET = 'BCDFGHJKMNPQRSTVWXYZ';
 export const ROOM_CODE_LENGTH = 4;
@@ -50,11 +52,15 @@ export interface RoomView {
   serverNow: number;
   /** When the current phase ends (server epoch ms), or null if it waits for people. */
   deadline: number | null;
+  /** The theme picked in the lobby (used by the next game). */
+  theme: ThemeChoice;
   /** Null in the lobby. */
   game: GameView | null;
 }
 
 export interface GameView {
+  /** The prompt pack this game plays with. */
+  pack: { title: string; source: PackSource };
   /** 1-based. */
   round: number;
   roundCount: number;

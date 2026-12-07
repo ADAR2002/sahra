@@ -56,6 +56,7 @@ describe('createRoom', () => {
       version: 1,
       serverNow: 1_000,
       deadline: null,
+      theme: 'random',
       game: null,
     });
   });
@@ -256,6 +257,41 @@ describe('starting the game', () => {
   it('rejects starting twice', () => {
     const state = apply(roomWith('a', 'b', 'c'), startEvent(HOST));
     expectError(reduce(state, startEvent(HOST), ctx), 'GAME_ALREADY_STARTED');
+  });
+});
+
+describe('choosing a theme', () => {
+  const pick = (actor: string, theme: 'kitchen' | 'random') =>
+    ({
+      type: 'THEME_SELECTED',
+      actor: actor === 'host' ? HOST : asPlayer(actor),
+      theme,
+    }) as const;
+
+  it('lets the host or the VIP pick, and shows it to everyone', () => {
+    const byHost = apply(roomWith('a', 'b', 'c'), pick('host', 'kitchen'));
+    expect(toRoomView(byHost, ctx.now).theme).toBe('kitchen');
+    expect(apply(byHost, pick('a', 'random')).theme).toBe('random');
+  });
+
+  it('rejects other players', () => {
+    expectError(reduce(roomWith('a', 'b'), pick('b', 'kitchen'), ctx), 'NOT_ALLOWED');
+  });
+
+  it('only in the lobby', () => {
+    const playing = apply(roomWith('a', 'b', 'c'), startEvent(HOST));
+    expectError(reduce(playing, pick('host', 'kitchen'), ctx), 'WRONG_PHASE');
+  });
+
+  it('picking the same theme again changes nothing (no broadcast)', () => {
+    const state = roomWith('a');
+    expect(expectOk(reduce(state, pick('host', 'random'), ctx)).state).toBe(state);
+  });
+
+  it('remembers which packs the room has played', () => {
+    const state = apply(roomWith('a', 'b', 'c'), startEvent(HOST));
+    expect(state.usedPackIds).toEqual(['test']);
+    expect(toRoomView(state, ctx.now).game?.pack).toEqual({ title: 'Test pack', source: 'static' });
   });
 });
 

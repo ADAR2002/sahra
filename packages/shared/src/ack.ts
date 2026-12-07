@@ -23,7 +23,8 @@ export type AckErrorCode =
   | 'ALREADY_IN_ROOM'
   | 'INVALID_SESSION'
   | 'WRONG_PHASE'
-  | 'ALREADY_SUBMITTED';
+  | 'ALREADY_SUBMITTED'
+  | 'ANSWER_BLOCKED';
 
 export const ok = <T>(data: T): Ack<T> => ({ ok: true, data });
 

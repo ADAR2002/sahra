@@ -22,12 +22,14 @@ import {
   pingPayloadSchema,
   playerRejoinPayloadSchema,
   type PongPayload,
+  roomThemePayloadSchema,
   type RoomView,
   type SocketSession,
   voteCastPayloadSchema,
 } from '@sahra/shared';
 import { randomInt, randomUUID } from 'node:crypto';
 import { ContentService } from '../content/content.service.js';
+import { ModerationService } from '../moderation/moderation.service.js';
 import type { Actor, RoomEffect, RoomEvent, RoomState } from '../game/room.state.js';
 import { toMeView, toRoomView } from '../game/room.view.js';
 import { type DispatchResult, type DispatchSuccess, RoomsService } from '../rooms/rooms.service.js';
@@ -55,6 +57,7 @@ export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeAp
   constructor(
     private readonly rooms: RoomsService,
     private readonly content: ContentService,
+    private readonly moderation: ModerationService,
   ) {}
 
   // ── connection lifecycle ────────────────────────────────────────────────
@@ -212,6 +215,10 @@ export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeAp
     return this.handle(async () => {
       const { promptId, text } = parsePayload(answerSubmitPayloadSchema, body);
       const session = this.requirePlayer(socket);
+      // Before the reducer: a blocked answer is never stored, so the player can retry.
+      if (!this.moderation.isAnswerAllowed(text)) {
+        throw new IntentError('ANSWER_BLOCKED', 'Answer blocked by the word filter');
+      }
       await this.run(session.roomCode, {
         type: 'ANSWER_SUBMITTED',
         playerId: session.playerId,
@@ -243,14 +250,30 @@ export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeAp
     return this.handle(async () => {
       parsePayload(emptyPayloadSchema, body);
       const session = this.requireSession(socket);
-      await this.run(session.roomCode, {
+      const result = await this.run(session.roomCode, async (state) => ({
         type: 'GAME_STARTED',
         actor: actorOf(session),
         // The reducer can't roll dice (it's pure), so the shell picks the seed.
         seed: randomInt(0x7fffffff),
-        pack: this.content.getPack(),
-      });
-      this.logger.log(`room ${session.roomCode} started`);
+        // Reads a ready-made pack (or the static one): never waits on a model.
+        pack: await this.content.packForGame(state.theme, state.usedPackIds),
+      }));
+      const game = result.state.game;
+      this.logger.log(
+        `room ${session.roomCode} started with ${game?.packSource} pack "${game?.packTitle}"`,
+      );
+      return null;
+    });
+  }
+
+  @SubscribeMessage(clientEvent('room:theme'))
+  selectTheme(@ConnectedSocket() socket: AppSocket, @MessageBody() body: unknown): Promise<Ack> {
+    return this.handle(async () => {
+      const { theme } = parsePayload(roomThemePayloadSchema, body);
+      const session = this.requireSession(socket);
+      await this.run(session.roomCode, { type: 'THEME_SELECTED', actor: actorOf(session), theme });
+      // Start writing packs for this theme now, while people are still joining.
+      this.content.prepare(theme);
       return null;
     });
   }
@@ -299,7 +322,10 @@ export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeAp
   }
 
   /** dispatch + expectOk + publish: the common shape of a simple intent. */
-  private async run(roomCode: string, event: RoomEvent): Promise<DispatchSuccess> {
+  private async run(
+    roomCode: string,
+    event: RoomEvent | ((state: RoomState) => Promise<RoomEvent>),
+  ): Promise<DispatchSuccess> {
     const result = this.expectOk(await this.rooms.dispatch(roomCode, event));
     this.publish(result);
     return result;

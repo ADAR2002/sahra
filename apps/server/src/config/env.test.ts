@@ -10,6 +10,10 @@ describe('validateEnv', () => {
       REDIS_KEY_PREFIX: 'sahra:',
       ROOM_TTL_SECONDS: 7200,
       GAME_TIME_SCALE: 1,
+      LLM_PROVIDER: 'off',
+      LLM_MODEL: 'claude-opus-5-5',
+      LLM_EFFORT: 'low',
+      PACKS_PER_THEME: 3,
     });
   });
 

@@ -62,9 +62,12 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
 
       const rng = new Rng(event.seed);
       for (const p of draft.players) p.score = 0;
+      if (!draft.usedPackIds.includes(event.pack.id)) draft.usedPackIds.push(event.pack.id);
       draft.game = {
         rngState: 0,
         packId: event.pack.id,
+        packTitle: event.pack.title,
+        packSource: event.pack.source,
         deck: rng.shuffle(event.pack.prompts),
         deckIndex: 0,
         round: 0,

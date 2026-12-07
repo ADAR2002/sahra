@@ -57,6 +57,8 @@ const SITUATIONS = [
 export const SYRIAN_STARTER_PACK: PromptPack = {
   id: 'syrian-starter-v1',
   title: 'كمّل المثل: الحزمة الشامية',
+  theme: 'mixed',
+  source: 'static',
   prompts: [...PROVERBS, ...SITUATIONS].map((text, i) => ({
     id: `s${String(i + 1).padStart(2, '0')}`,
     text,

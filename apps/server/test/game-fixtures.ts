@@ -5,6 +5,8 @@ import type { Actor, RoomEvent } from '../src/game/room.state.js';
 export const TEST_PACK: PromptPack = {
   id: 'test',
   title: 'Test pack',
+  theme: 'mixed',
+  source: 'static',
   prompts: Array.from({ length: 20 }, (_, i) => ({ id: `t${i}`, text: `prompt ${i} ___` })),
 };
 

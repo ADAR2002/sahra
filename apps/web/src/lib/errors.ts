@@ -16,6 +16,7 @@ const MESSAGES: Record<AckErrorCode, string> = {
   INTERNAL_ERROR: 'صار في مشكلة، جرّب كمان مرّة',
   WRONG_PHASE: 'خلص الوقت لهالشي 😅',
   ALREADY_SUBMITTED: 'بعتّ قبل، ما فيك تغيّر',
+  ANSWER_BLOCKED: 'جرّب جواب ألطف 🙏 في عيلة عم تتفرّج',
 };
 
 export const errorMessage = (code: AckErrorCode): string => MESSAGES[code];

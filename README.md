@@ -3,9 +3,10 @@
 An Arabic (Syrian dialect), AI-powered party game for gatherings. One shared screen shows the game;
 everyone plays from their phone's browser. No installs, no accounts.
 
-> Status: **Phase 2: round "كمّل المثل".** A full game: 3 rounds (two pair rounds ×1/×2, then a
-> final where everyone answers ×3), voting, reveals, scores, a winner, and "play again". Prompts are
-> a static Syrian pack for now; the AI writes them from Phase 3.
+> Status: **Phase 3: AI-written prompt packs.** A full game: 3 rounds (two pair rounds ×1/×2,
+> then a final where everyone answers ×3), voting, reveals, scores, a winner, and "play again". The
+> host picks a theme in the lobby; Claude writes and reviews themed prompt packs ahead of time, and
+> the built-in Syrian pack is the fallback.
 
 ## How a game goes
 
@@ -97,6 +98,40 @@ socket intent → zod validation → per-room queue → load (Redis) → reduce 
 - **Privacy:** `room:state` goes to everyone and never says who wrote an answer before the
   reveal. Each player's prompts and ballot come in `me:state`, sent only to their socket.
 - Rooms carry a `schema` number. A room saved by an older, incompatible server counts as expired.
+
+## AI prompt packs
+
+```
+gen:packs / background top-up → writer (Claude) → clean → blocklist + reviewer (Claude) → Redis
+game start → read a ready pack this room hasn't played (instant) → else the static pack
+```
+
+- **Players never wait for a model.** Packs are written ahead of time: by `pnpm gen:packs`, when
+  the host picks a theme in the lobby, or in the background when a theme runs low. Starting a
+  game only reads Redis. If no AI pack is ready, or anything fails, the static pack is used.
+- **Providers** (`LLM_PROVIDER`): `off` (default, static pack only, free), `mock` (a deterministic
+  fake: offline, free, used by tests), `anthropic` (Claude, `LLM_MODEL`, default
+  `claude-opus-5-5`). The rest of the server only sees the `LlmProvider` interface.
+- **Credentials** for `anthropic`: run `ant auth login` once (browser sign-in, no key to manage),
+  or set `ANTHROPIC_API_KEY`. Never put a key in a committed file.
+- **System prompts** live in `apps/server/prompts/<name>.v<N>.md`. A wording change is a new file
+  (bump `ACTIVE_PROMPTS` in `src/ai/prompt-registry.ts`). The version is part of the Redis key
+  (`packs:pack-generator.v1:kitchen`), so old and new packs never mix.
+- **Every call** gets a hard timeout, strict zod validation, and one retry (bad reply or timeout;
+  refusals and API errors are not retried). The API also enforces the JSON shape while generating
+  (structured outputs).
+- **Moderation:** generated packs pass a local blocklist and a second Claude review; a pack is
+  dropped if the review can't run (fail closed), and rewritten once if fewer than 17 prompts
+  survive. Player answers only go through the instant blocklist (`src/moderation/blocklist.ts`).
+  A blocked answer is bounced back to the phone ("جرّب جواب ألطف") so the player can rephrase.
+- **Cost:** every call is logged with tokens and dollars, and totals are kept in Redis per scope:
+  `HGETALL sahra:usage:all` or `sahra:usage:packs:kitchen`.
+
+```powershell
+pnpm --filter @sahra/server gen:packs                    # fill every theme up to PACKS_PER_THEME
+pnpm --filter @sahra/server gen:packs -- --theme kitchen
+pnpm --filter @sahra/server test:live                    # one real pack from Claude (costs money)
+```
 
 ## Scripts (run from the repo root)
 

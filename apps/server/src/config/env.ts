@@ -22,6 +22,19 @@ export const envSchema = z.object({
     .default(2 * 60 * 60),
   /** Multiplies every phase duration. 1 = normal; tests use ~0.05 to play a game in seconds. */
   GAME_TIME_SCALE: z.coerce.number().positive().max(10).default(1),
+
+  /**
+   * Who writes prompt packs:
+   *   off       = nobody: every game uses the built-in static pack (default, free)
+   *   mock      = a fake, deterministic AI (tests, trying the pipeline offline)
+   *   anthropic = Claude. Credentials: `ant auth login`, or ANTHROPIC_API_KEY
+   */
+  LLM_PROVIDER: z.enum(['off', 'mock', 'anthropic']).default('off'),
+  LLM_MODEL: z.string().min(1).default('claude-opus-5-5'),
+  /** How hard the model thinks. Writing short prompts doesn't need much. */
+  LLM_EFFORT: z.enum(['low', 'medium', 'high']).default('low'),
+  /** Keep at least this many AI packs ready per theme. */
+  PACKS_PER_THEME: z.coerce.number().int().min(1).max(20).default(3),
 });
 
 export type Env = z.infer<typeof envSchema>;

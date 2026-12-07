@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useState } from 'react';
 import { ConnectionBadge } from '../components/ConnectionBadge';
 import { HostGame } from '../components/game/HostGame';
 import { PlayerAvatar } from '../components/PlayerAvatar';
+import { ThemePicker } from '../components/ThemePicker';
 import { useOnConnect } from '../hooks/useOnConnect';
 import { errorMessage } from '../lib/errors';
 import { ensureHostRoom, kickPlayer, startGame } from '../lib/room-actions';
@@ -76,6 +77,7 @@ function HostLobby({ room }: { room: RoomView }) {
         </ul>
 
         <footer className="mt-auto flex flex-col items-center gap-3">
+          <ThemePicker current={room.theme} />
           <button
             type="button"
             disabled={!canStart}

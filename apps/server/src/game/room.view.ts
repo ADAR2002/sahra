@@ -25,6 +25,7 @@ export function toRoomView(state: RoomState, now: number): RoomView {
     version: state.version,
     serverNow: now,
     deadline: state.deadline,
+    theme: state.theme,
     game: state.game ? toGameView(state, state.game) : null,
   };
 }
@@ -36,6 +37,7 @@ function toGameView(state: RoomState, game: GameState): GameView {
   const showRoundPoints = state.phase === 'ROUND_RESULTS' || state.phase === 'GAME_OVER';
 
   return {
+    pack: { title: game.packTitle, source: game.packSource },
     round: game.round,
     roundCount: ROUNDS.length,
     roundKind: config.kind,

@@ -84,14 +84,22 @@ export class RoomsService implements OnApplicationBootstrap, BeforeApplicationSh
     throw new Error('Could not find a free room code');
   }
 
-  /** load → reduce → save → re-arm the timer, serialized per room. */
-  dispatch(code: string, event: RoomEvent): Promise<DispatchResult> {
+  /**
+   * load → reduce → save → re-arm the timer, serialized per room.
+   * `event` may be a function of the current state, for events that need a
+   * lookup first (game start reads the room's theme to choose a pack).
+   */
+  dispatch(
+    code: string,
+    event: RoomEvent | ((state: RoomState) => Promise<RoomEvent>),
+  ): Promise<DispatchResult> {
     return this.queue.run(code, async (): Promise<DispatchResult> => {
       const state = await this.store.get(code);
       if (!state)
         return { ok: false, error: { code: 'ROOM_NOT_FOUND', message: 'Room not found' } };
 
-      const result = reduce(state, event, { now: Date.now(), timings: this.timings });
+      const resolved = typeof event === 'function' ? await event(state) : event;
+      const result = reduce(state, resolved, { now: Date.now(), timings: this.timings });
       if (!result.ok) return result;
 
       const changed = result.state !== state;

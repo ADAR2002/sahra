@@ -1,4 +1,4 @@
-import type { Ack, AckErrorCode } from '@sahra/shared';
+import type { Ack, AckErrorCode, ThemeChoice } from '@sahra/shared';
 import { setRoom } from './room-store';
 import { hostSession, type PlayerSession, playerSession } from './session';
 import { request } from './socket';
@@ -86,3 +86,4 @@ export const submitAnswer = (promptId: string, text: string) =>
   request('answer:submit', { promptId, text });
 export const castVote = (answerId: string) => request('vote:cast', { answerId });
 export const kickPlayer = (playerId: string) => request('room:kick', { playerId });
+export const selectTheme = (theme: ThemeChoice) => request('room:theme', { theme });
