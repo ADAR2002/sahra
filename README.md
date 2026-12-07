@@ -3,10 +3,11 @@
 An Arabic (Syrian dialect), AI-powered party game for gatherings. One shared screen shows the game;
 everyone plays from their phone's browser. No installs, no accounts.
 
-> Status: **Phase 3: AI-written prompt packs.** A full game: 3 rounds (two pair rounds ×1/×2,
-> then a final where everyone answers ×3), voting, reveals, scores, a winner, and "play again". The
-> host picks a theme in the lobby; Claude writes and reviews themed prompt packs ahead of time, and
-> the built-in Syrian pack is the fallback.
+> Status: **Phase 4: «مين الكذّاب؟» (trivia bluff round).** A full game: 3 rounds (a pair round
+> ×1, a trivia bluff round ×2, then a final where everyone answers ×3), voting, reveals, scores, a
+> winner, and "play again". The host picks a theme in the lobby; Claude writes and reviews themed
+> prompt packs and fact-checked trivia ahead of time, and the built-in Syrian packs are the
+> fallback.
 
 ## How a game goes
 
@@ -15,12 +16,17 @@ LOBBY → ROUND_INTRO → ANSWERING → (VOTING → MATCHUP_REVEAL) × prompts �
       → next round … → GAME_OVER → (play again) LOBBY
 ```
 
-- **Pair rounds (1–2):** with N players there are N prompts; each prompt goes to two players, and
+- **Pair round (1):** with N players there are N prompts; each prompt goes to two players, and
   everyone else votes on it. **Final (3):** everyone answers the same prompt, everyone votes (not
   for themselves).
 - **Points** (× the round's multiplier): 100 per vote, +100 for the most votes (no bonus on a
   tie), +250 more if you took every vote (at least 2). If only one of the pair answered, that
   answer wins by forfeit (the win bonus only) and voting is skipped.
+- **«مين الكذّاب؟» (2):** two trivia questions with a blank. Everyone writes a believable _lie_ for
+  both (typing the real answer, in any spelling, is bounced back). Then, per question, everyone
+  picks the truth among the lies, the real answer and one lie written by the game. Finding the
+  truth pays 200, and each lie pays its writer 100 per player it fooled (× 2). The game's lie
+  pays nobody. Identical lies are merged and share the points.
 - A phase ends when its timer runs out, or early once every **connected** player is done. An
   offline player never holds up the room.
 
@@ -131,6 +137,19 @@ game start → read a ready pack this room hasn't played (instant) → else the 
 pnpm --filter @sahra/server gen:packs                    # fill every theme up to PACKS_PER_THEME
 pnpm --filter @sahra/server gen:packs -- --theme kitchen
 pnpm --filter @sahra/server test:live                    # one real pack from Claude (costs money)
+```
+
+### Trivia for «مين الكذّاب؟»
+
+Same path, with a fact-checker instead of a tone reviewer: Claude writes questions (an answer, its
+other spellings, and 3 wrong-but-believable fakes), then a second call checks each one: the fact is
+true, the answer is the only one that fits, every fake is wrong, and it suits the family. Anything
+in doubt is dropped. `gen:trivia` also writes the new questions to
+`apps/server/review/trivia-*.md` (gitignored) so a person can read them before a real party. The
+checker lowers the risk of a wrong fact but cannot remove it.
+
+```powershell
+pnpm --filter @sahra/server gen:trivia                   # fill the trivia shelf up to PACKS_PER_THEME
 ```
 
 ## Scripts (run from the repo root)

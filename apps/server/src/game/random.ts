@@ -36,6 +36,12 @@ export class Rng {
     return out;
   }
 
+  /** One random item. Throws on an empty list: callers must check first. */
+  pick<T>(items: readonly T[]): T {
+    if (items.length === 0) throw new Error('pick() from an empty list');
+    return items[this.int(items.length)]!;
+  }
+
   /** Short opaque id (prompt/answer ids). Random, so it can't hint at who wrote an answer. */
   id(length = 8): string {
     let id = '';

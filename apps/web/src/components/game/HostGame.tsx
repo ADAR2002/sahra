@@ -1,11 +1,11 @@
-import type { AnswerView, GameView, MatchupView, RoomView } from '@sahra/shared';
+import type { AnswerKind, AnswerView, GameView, MatchupView, RoomView } from '@sahra/shared';
 import { type ReactNode, useState } from 'react';
 import { errorMessage } from '../../lib/errors';
 import { restartGame } from '../../lib/room-actions';
 import { Countdown } from '../Countdown';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { PromptText } from '../PromptText';
-import { MEDALS, playerById, ranked, roundHint, roundTitle } from './game-utils';
+import { MEDALS, playerById, ranked, roundEmoji, roundHint, roundTitle } from './game-utils';
 
 /** The shared screen during a game: one view per phase. */
 export function HostGame({ room }: { room: RoomView }) {
@@ -16,7 +16,7 @@ export function HostGame({ room }: { room: RoomView }) {
     case 'ROUND_INTRO':
       return (
         <Stage>
-          <p className="text-3xl text-indigo-300">{game.roundKind === 'FINAL' ? '🔥' : '🎬'}</p>
+          <p className="text-3xl text-indigo-300">{roundEmoji(game)}</p>
           <h1 className="text-8xl font-extrabold">{roundTitle(game)}</h1>
           <p className="text-3xl text-indigo-200">{roundHint(game)}</p>
           <PackBadge pack={game.pack} />
@@ -32,7 +32,9 @@ export function HostGame({ room }: { room: RoomView }) {
       return (
         <Stage>
           <Countdown deadline={room.deadline} />
-          <h1 className="text-6xl font-extrabold">جاوبوا عموبايلاتكن! 📱</h1>
+          <h1 className="text-6xl font-extrabold">
+            {game.roundKind === 'LIAR' ? 'اكتبوا كذباتكن عالموبايل! 🤥' : 'جاوبوا عموبايلاتكن! 📱'}
+          </h1>
           <ul className="flex flex-wrap justify-center gap-8">
             {room.players.map((p) => {
               const answered = game.answeredPlayerIds.includes(p.id);
@@ -61,6 +63,7 @@ export function HostGame({ room }: { room: RoomView }) {
       return game.matchup ? (
         <MatchupScreen
           room={room}
+          liar={game.roundKind === 'LIAR'}
           matchup={game.matchup}
           label={`${game.matchupIndex + 1} من ${game.matchupCount}`}
         />
@@ -82,18 +85,30 @@ export function HostGame({ room }: { room: RoomView }) {
   }
 }
 
+/** LIAR reveal order: players' fakes, then the AI's fake, the truth last. */
+const REVEAL_ORDER: Record<AnswerKind, number> = { PLAYER: 0, DECOY: 1, TRUTH: 2 };
+const REVEAL_STEP_S = 1.2;
+
 function MatchupScreen({
   room,
   matchup,
   label,
+  liar,
 }: {
   room: RoomView;
   matchup: MatchupView;
   label: string;
+  liar: boolean;
 }) {
   const revealed = matchup.result !== null;
   const result = matchup.result;
   const many = matchup.answers.length > 2;
+  // Cards keep their place on screen; only the moment each one uncovers changes.
+  const revealOrder = [...matchup.answers]
+    .sort(
+      (a, b) => REVEAL_ORDER[a.reveal?.kind ?? 'PLAYER'] - REVEAL_ORDER[b.reveal?.kind ?? 'PLAYER'],
+    )
+    .map((a) => a.id);
   const totalVotes = matchup.answers.reduce((n, a) => n + (a.reveal?.voterIds.length ?? 0), 0);
 
   return (
@@ -108,22 +123,32 @@ function MatchupScreen({
       <ul
         className={`grid flex-1 content-center gap-6 ${many ? 'grid-cols-2 xl:grid-cols-4' : 'grid-cols-2'}`}
       >
-        {matchup.answers.map((answer) => (
-          <AnswerCard
-            key={answer.id}
-            room={room}
-            answer={answer}
-            big={!many}
-            winner={result?.winnerAnswerId === answer.id}
-          />
-        ))}
+        {matchup.answers.map((answer) =>
+          liar ? (
+            <LiarCard
+              key={answer.id}
+              room={room}
+              answer={answer}
+              delayS={revealOrder.indexOf(answer.id) * REVEAL_STEP_S}
+            />
+          ) : (
+            <AnswerCard
+              key={answer.id}
+              room={room}
+              answer={answer}
+              big={!many}
+              winner={result?.winnerAnswerId === answer.id}
+            />
+          ),
+        )}
       </ul>
 
       <footer className="flex min-h-16 items-center justify-center gap-4 text-3xl font-bold">
         {!revealed && (
           <>
             <span className="text-indigo-200">
-              صوّتوا عالأهضم! {matchup.votedPlayerIds.length}/{matchup.voterCount}
+              {liar ? 'وين الجواب الصح؟ اختاروا عموبايلاتكن' : 'صوّتوا عالأهضم!'}{' '}
+              {matchup.votedPlayerIds.length}/{matchup.voterCount}
             </span>
             {matchup.votedPlayerIds.map((id) => {
               const p = playerById(room, id);
@@ -135,7 +160,7 @@ function MatchupScreen({
           <span className="animate-bounce text-amber-300">سهرة كاملة! 🔥 كل الأصوات إلو</span>
         )}
         {result?.forfeit && <span className="text-indigo-200">ربح لأنو التاني ما جاوب 😴</span>}
-        {result && !result.forfeit && result.winnerAnswerId === null && (
+        {!liar && result && !result.forfeit && result.winnerAnswerId === null && (
           <span className="text-indigo-200">
             {totalVotes === 0 ? 'ما حدا صوّت 🤷' : 'تعادل! 🤝'}
           </span>
@@ -156,7 +181,8 @@ function AnswerCard({
   big: boolean;
   winner: boolean;
 }) {
-  const author = answer.reveal ? playerById(room, answer.reveal.authorId) : undefined;
+  const authorId = answer.reveal?.authorIds[0];
+  const author = authorId ? playerById(room, authorId) : undefined;
   return (
     <li
       className={`flex flex-col justify-between gap-4 rounded-3xl p-6 transition ${winner ? 'bg-amber-400 text-indigo-950 ring-8 ring-amber-200' : 'bg-indigo-900/70'}`}
@@ -180,6 +206,71 @@ function AnswerCard({
               {winner && ' 🏆'}
             </span>
             <Points value={answer.reveal.points} className="text-3xl font-extrabold" />
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/**
+ * A "مين الكذّاب" option. While voting it's just text; at the reveal it
+ * uncovers after `delayS`: whose fake it was (or the AI's, or the truth) and
+ * who fell for it.
+ */
+function LiarCard({
+  room,
+  answer,
+  delayS,
+}: {
+  room: RoomView;
+  answer: AnswerView;
+  delayS: number;
+}) {
+  const r = answer.reveal;
+  const isTruth = r?.kind === 'TRUTH';
+  const voters = (r?.voterIds ?? []).flatMap((id) => playerById(room, id) ?? []);
+  const authors = (r?.authorIds ?? []).flatMap((id) => playerById(room, id) ?? []);
+
+  return (
+    <li
+      className={`flex flex-col justify-between gap-4 rounded-3xl p-6 transition-colors duration-700 ${isTruth ? 'bg-emerald-500 text-indigo-950 ring-8 ring-emerald-200' : 'bg-indigo-900/70'}`}
+      // The truth lights up green only when its turn in the reveal comes.
+      style={{ transitionDelay: `${delayS}s` }}
+    >
+      <p className="text-4xl font-extrabold break-words">{answer.text}</p>
+
+      {r && (
+        <div className="reveal-in flex flex-col gap-3" style={{ animationDelay: `${delayS}s` }}>
+          <div className="flex flex-wrap items-center gap-2 text-2xl font-bold">
+            {r.kind === 'TRUTH' && '✅ الجواب الصح'}
+            {r.kind === 'DECOY' && '🤖 كذبة الآلة'}
+            {r.kind === 'PLAYER' && (
+              <>
+                🤥 كذبة
+                {authors.map((p) => (
+                  <span key={p.id} className="flex items-center gap-1">
+                    <PlayerAvatar player={p} size="sm" />
+                    {p.nickname}
+                  </span>
+                ))}
+              </>
+            )}
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex flex-wrap items-center gap-1 text-lg">
+              {voters.length > 0 && (isTruth ? 'لقوه:' : 'وقعوا فيها:')}
+              {voters.map((p) => (
+                <PlayerAvatar key={p.id} player={p} size="sm" />
+              ))}
+              {voters.length === 0 && !isTruth && <span className="opacity-60">ما حدا صدّقها</span>}
+            </span>
+            {r.points > 0 && (
+              <span className="text-2xl font-extrabold">
+                <Points value={r.points} />
+                {isTruth && voters.length > 1 && <span className="text-lg"> لكل واحد</span>}
+              </span>
+            )}
           </div>
         </div>
       )}

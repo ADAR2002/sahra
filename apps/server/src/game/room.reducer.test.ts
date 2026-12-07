@@ -290,7 +290,7 @@ describe('choosing a theme', () => {
 
   it('remembers which packs the room has played', () => {
     const state = apply(roomWith('a', 'b', 'c'), startEvent(HOST));
-    expect(state.usedPackIds).toEqual(['test']);
+    expect(state.usedPackIds).toEqual(['test', 'test-trivia']);
     expect(toRoomView(state, ctx.now).game?.pack).toEqual({ title: 'Test pack', source: 'static' });
   });
 });

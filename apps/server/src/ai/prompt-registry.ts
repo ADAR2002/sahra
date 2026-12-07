@@ -15,6 +15,8 @@ const PROMPTS_DIR = fileURLToPath(new URL('../../prompts/', import.meta.url));
 export const ACTIVE_PROMPTS = {
   packGenerator: 'pack-generator.v1',
   moderator: 'moderator.v1',
+  triviaWriter: 'trivia-writer.v1',
+  triviaChecker: 'trivia-checker.v1',
 } as const;
 
 export type PromptKey = (typeof ACTIVE_PROMPTS)[keyof typeof ACTIVE_PROMPTS];

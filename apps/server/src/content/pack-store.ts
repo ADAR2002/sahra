@@ -3,7 +3,7 @@ import type { ThemeId } from '@sahra/shared';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { ACTIVE_PROMPTS } from '../ai/prompt-registry.js';
-import type { PromptPack } from '../game/content.js';
+import type { PromptPack, TriviaPack } from '../game/content.js';
 import { REDIS } from '../redis/redis.module.js';
 
 const packSchema = z.object({
@@ -12,6 +12,23 @@ const packSchema = z.object({
   theme: z.string(),
   source: z.enum(['ai', 'static']),
   prompts: z.array(z.object({ id: z.string(), text: z.string() })).min(1),
+});
+
+const triviaSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  source: z.enum(['ai', 'static']),
+  questions: z
+    .array(
+      z.object({
+        id: z.string(),
+        question: z.string(),
+        answer: z.string(),
+        alternates: z.array(z.string()),
+        decoys: z.array(z.string()).min(1),
+      }),
+    )
+    .min(1),
 });
 
 /**
@@ -49,5 +66,32 @@ export class PackStore {
 
   async add(theme: ThemeId, pack: PromptPack): Promise<void> {
     await this.redis.hset(this.key(theme), pack.id, JSON.stringify(pack));
+  }
+
+  // ── "مين الكذّاب" questions: one shelf, not per theme ─────────────────────
+
+  private triviaKey(): string {
+    return `trivia:${ACTIVE_PROMPTS.triviaWriter}`;
+  }
+
+  async listTrivia(): Promise<TriviaPack[]> {
+    const raw = await this.redis.hvals(this.triviaKey());
+    const packs: TriviaPack[] = [];
+    for (const json of raw) {
+      try {
+        packs.push(triviaSchema.parse(JSON.parse(json)));
+      } catch {
+        this.logger.warn(`skipping a corrupt pack in ${this.triviaKey()}`);
+      }
+    }
+    return packs.sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  async countTrivia(): Promise<number> {
+    return this.redis.hlen(this.triviaKey());
+  }
+
+  async addTrivia(pack: TriviaPack): Promise<void> {
+    await this.redis.hset(this.triviaKey(), pack.id, JSON.stringify(pack));
   }
 }

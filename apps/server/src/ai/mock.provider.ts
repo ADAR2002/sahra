@@ -81,6 +81,30 @@ export function createMockLlm(): MockLlmProvider {
         prompts: Array.from({ length: count }, () => `سؤال تجريبي ${next++} عن ${themeTitle}: ___`),
       };
     })
+    .respond('trivia-writer', (request) => {
+      const { count } = request.input as { count: number };
+      return {
+        title: 'تجريبي: مين الكذّاب',
+        questions: Array.from({ length: count }, () => {
+          const n = next++;
+          return {
+            question: `سؤال تجريبي ${n}: الجواب هو ___`,
+            answer: `صح ${n}`,
+            alternates: [],
+            decoys: [`كذبة أ ${n}`, `كذبة ب ${n}`, `كذبة ج ${n}`],
+          };
+        }),
+      };
+    })
+    .respond('trivia-checker', (request) => {
+      const { items } = request.input as { items: string[] };
+      return {
+        verdicts: items.map((text, index) => {
+          const ok = !text.includes(MOCK_FLAG);
+          return { index, ok, reason: ok ? '' : 'flagged by mock' };
+        }),
+      };
+    })
     .respond('moderator', (request) => {
       const { items } = request.input as { items: string[] };
       return {

@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:live": "vitest run --config vitest.live.config.ts",
-    "gen:packs": "nest build && node dist/scripts/gen-packs.js"
+    "gen:packs": "nest build && node dist/scripts/gen-packs.js",
+    "gen:trivia": "nest build && node dist/scripts/gen-packs.js --trivia"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

@@ -4,8 +4,12 @@ export interface Timings {
   answeringMs: number;
   /** The final round has one prompt but it's worth ×3: a bit more time to think. */
   finalAnsweringMs: number;
+  /** LIAR: write a fake for each of the round's questions. */
+  liarAnsweringMs: number;
   votingMs: number;
   revealMs: number;
+  /** LIAR reveals more: every fake, who fell for it, then the truth. */
+  liarRevealMs: number;
   roundResultsMs: number;
 }
 
@@ -13,8 +17,10 @@ export const DEFAULT_TIMINGS: Timings = {
   roundIntroMs: 4_000,
   answeringMs: 60_000,
   finalAnsweringMs: 75_000,
+  liarAnsweringMs: 45_000,
   votingMs: 20_000,
   revealMs: 6_000,
+  liarRevealMs: 10_000,
   roundResultsMs: 8_000,
 };
 

@@ -69,7 +69,8 @@ function toMatchupView(m: MatchupState, revealed: boolean): MatchupView {
       text: a.text,
       reveal: result
         ? {
-            authorId: a.authorId,
+            authorIds: [...a.authorIds],
+            kind: a.kind,
             voterIds: Object.keys(m.votes).filter((voter) => m.votes[voter] === a.id),
             points: result.points[a.id] ?? 0,
           }
@@ -106,7 +107,7 @@ export function toMeView(state: RoomState, playerId: string): MeView {
       me.voting = {
         canVote: m.voterIds.includes(playerId),
         myVote: m.votes[playerId] ?? null,
-        myAnswerId: m.answers.find((a) => a.authorId === playerId)?.id ?? null,
+        myAnswerId: m.answers.find((a) => a.authorIds.includes(playerId))?.id ?? null,
       };
     }
   }

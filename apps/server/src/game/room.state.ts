@@ -1,15 +1,16 @@
 import type { RoomPhase, SessionEndReason, ThemeChoice } from '@sahra/shared';
 import type { PackSource } from '@sahra/shared';
-import type { PromptCard, PromptPack } from './content.js';
+import type { PromptCard, PromptPack, TriviaCard, TriviaPack } from './content.js';
 import type { MatchupResult } from './scoring.js';
 import type { Timings } from './timings.js';
 
 /**
  * Bump when RoomState's shape changes incompatibly. Rooms saved by an older
  * server are then treated as expired instead of crashing the new code.
- * (2 = Phase 2: deadline, game, scores. 3 = Phase 3: theme, usedPackIds.)
+ * (2 = Phase 2: deadline, game, scores. 3 = Phase 3: theme, usedPackIds.
+ *  4 = Phase 4: LIAR round, trivia deck, answers with several authors.)
  */
-export const ROOM_SCHEMA = 3;
+export const ROOM_SCHEMA = 4;
 
 /**
  * Server-side truth about a room. This is what lives in Redis.
@@ -58,6 +59,10 @@ export interface GameState {
   /** The pack, shuffled once at the start. Drawn in order, so no repeats within a game. */
   deck: PromptCard[];
   deckIndex: number;
+  /** Same idea for the LIAR round's questions. */
+  triviaPackId: string;
+  triviaDeck: TriviaCard[];
+  triviaIndex: number;
   /** 1-based. */
   round: number;
   /** This round's prompts and who must answer each. */
@@ -74,6 +79,8 @@ export interface RoundPrompt {
   id: string;
   text: string;
   authorIds: string[];
+  /** LIAR round only: the real answer and the AI's fake. Never sent to clients before the reveal. */
+  truth: { answer: string; alternates: string[]; decoy: string } | null;
 }
 
 export interface Submission {
@@ -86,12 +93,20 @@ export interface MatchupState {
   promptId: string;
   prompt: string;
   /** Shuffled. PAIRS keeps a missing answer as text: null (shown as "didn't answer"). */
-  answers: { id: string; authorId: string; text: string | null }[];
+  answers: MatchupAnswer[];
   /** Who may vote. */
   voterIds: string[];
   /** Voter id → answer id. */
   votes: Record<string, string>;
   result: MatchupResult | null;
+}
+
+export interface MatchupAnswer {
+  id: string;
+  /** One player, except in LIAR: players who wrote the same fake share it; the truth and the AI's fake have none. */
+  authorIds: string[];
+  kind: 'PLAYER' | 'TRUTH' | 'DECOY';
+  text: string | null;
 }
 
 /** Who is asking. Derived by the server from socket.data, never from the payload. */
@@ -110,7 +125,14 @@ export type RoomEvent =
   | { type: 'SOCKET_DISCONNECTED'; socketId: string }
   | { type: 'PLAYER_LEFT'; playerId: string }
   | { type: 'PLAYER_KICKED'; actor: Actor; playerId: string }
-  | { type: 'GAME_STARTED'; actor: Actor; seed: number; pack: PromptPack }
+  | {
+      type: 'GAME_STARTED';
+      actor: Actor;
+      seed: number;
+      pack: PromptPack;
+      /** Questions for the LIAR round. */
+      trivia: TriviaPack;
+    }
   | { type: 'ANSWER_SUBMITTED'; playerId: string; promptId: string; text: string }
   | { type: 'VOTE_CAST'; playerId: string; answerId: string }
   /** A phase timer fired. Ignored unless `deadline` is still the room's current one. */

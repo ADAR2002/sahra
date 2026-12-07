@@ -1,3 +1,5 @@
+import { normalizeArabic } from '../game/normalize.js';
+
 /**
  * A tiny, instant first line of defence for text typed by players. It only
  * catches clear profanity and slurs. Deliberately not on the list: names,
@@ -66,23 +68,8 @@ const SUFFIXES = ['كم', 'كن', 'ها', 'ات', 'ين', 'ك', 'ه', 'ي'];
  */
 const MIN_CORE = 3;
 
-/**
- * Removes what people vary when typing Arabic, so one spelling catches many:
- * diacritics and tatweel go, alef/yaa/taa-marbuta forms merge, Latin is
- * lowercased, and stretched letters ("شرموووط") shrink to one.
- */
-export function normalizeArabic(text: string): string {
-  return text
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[ً-ٰٟـ]/g, '')
-    .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه')
-    .replace(/ؤ/g, 'و')
-    .replace(/ئ/g, 'ي')
-    .replace(/(\p{L})\1+/gu, '$1');
-}
+/** Re-exported for callers that only know the moderation module. */
+export { normalizeArabic };
 
 const BLOCKED = new Set(WORDS.map(normalizeArabic));
 

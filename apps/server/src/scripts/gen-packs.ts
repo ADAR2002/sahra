@@ -4,10 +4,14 @@
  *   pnpm gen:packs                     fill every theme up to PACKS_PER_THEME
  *   pnpm gen:packs --theme kitchen     only one theme
  *   pnpm gen:packs --extra 2           2 new packs per theme, however many exist
+ *   pnpm gen:packs --trivia            "مين الكذّاب" questions instead (fills up to
+ *                                      PACKS_PER_THEME, or --extra N). Every new
+ *                                      question is also written to review/ to read.
  *
  * Uses LLM_PROVIDER from .env (anthropic costs money; mock is free).
  */
 import 'reflect-metadata';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { Logger, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -18,6 +22,7 @@ import { ALL, UsageLog } from '../ai/usage-log.js';
 import { type Env, validateEnv } from '../config/env.js';
 import { ContentModule } from '../content/content.module.js';
 import { ContentService } from '../content/content.service.js';
+import type { TriviaPack } from '../game/content.js';
 import { PackStore } from '../content/pack-store.js';
 import { RedisModule } from '../redis/redis.module.js';
 
@@ -34,7 +39,11 @@ async function main(): Promise<void> {
   const { values } = parseArgs({
     // `pnpm --filter ... gen:packs -- --theme x` passes the "--" through: skip it.
     args: process.argv.slice(2).filter((arg) => arg !== '--'),
-    options: { theme: { type: 'string' }, extra: { type: 'string' } },
+    options: {
+      theme: { type: 'string' },
+      extra: { type: 'string' },
+      trivia: { type: 'boolean' },
+    },
   });
   const themes: ThemeId[] = values.theme ? [values.theme as ThemeId] : [...THEME_IDS];
   if (themes.some((t) => !THEME_IDS.includes(t))) {
@@ -56,7 +65,16 @@ async function main(): Promise<void> {
     const usage = app.get(UsageLog);
     const before = await usage.totals(ALL);
 
-    for (const theme of themes) {
+    if (values.trivia) {
+      const have = await store.countTrivia();
+      const want = extra ?? Math.max(0, target - have);
+      logger.log(`trivia: has ${have}, writing ${want}...`);
+      const written = await content.generateTrivia(want);
+      logger.log(`trivia: wrote ${written.length} of ${want}`);
+      if (written.length > 0) logger.log(`read them in ${writeReview(written)}`);
+    }
+
+    for (const theme of values.trivia ? [] : themes) {
       const have = await store.count(theme);
       const want = extra ?? Math.max(0, target - have);
       if (want === 0) {
@@ -76,6 +94,24 @@ async function main(): Promise<void> {
   } finally {
     await app.close();
   }
+}
+
+/** A plain list of the new questions, so a human can check the facts. */
+function writeReview(packs: TriviaPack[]): string {
+  const dir = 'review';
+  mkdirSync(dir, { recursive: true });
+  const file = `${dir}/trivia-${new Date().toISOString().replace(/[:.]/g, '-')}.md`;
+  const lines = packs.flatMap((pack) => [
+    `# ${pack.title} (${pack.id})`,
+    '',
+    ...pack.questions.flatMap((q) => [
+      `- ${q.question.replace('___', `**${q.answer}**`)}`,
+      `  - fakes: ${q.decoys.join(' / ')}`,
+    ]),
+    '',
+  ]);
+  writeFileSync(file, lines.join('\n'), 'utf8');
+  return `apps/server/${file}`;
 }
 
 main().catch((err: unknown) => {

@@ -17,3 +17,25 @@ export interface PromptPack {
   source: PackSource;
   prompts: PromptCard[];
 }
+
+/**
+ * One "مين الكذّاب" question: a strange-but-true fact with its answer blanked.
+ * Players write fakes; the real answer hides among them.
+ */
+export interface TriviaCard {
+  id: string;
+  /** Contains one BLANK where the answer goes. */
+  question: string;
+  answer: string;
+  /** Other spellings that count as the real answer ("3", "تلاتة"), so nobody can submit the truth as a fake. */
+  alternates: string[];
+  /** Convincing fakes written ahead of time. One joins the options as the AI's lie. */
+  decoys: string[];
+}
+
+export interface TriviaPack {
+  id: string;
+  title: string;
+  source: PackSource;
+  questions: TriviaCard[];
+}

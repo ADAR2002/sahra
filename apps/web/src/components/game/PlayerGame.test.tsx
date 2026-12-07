@@ -169,3 +169,81 @@ describe('PlayerGame: voting', () => {
     expect(screen.getByText(/صوّتت/)).toBeInTheDocument();
   });
 });
+
+describe('PlayerGame: مين الكذّاب', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const liarGame = { ...room({}).game!, round: 2, roundKind: 'LIAR' as const, multiplier: 2 };
+  const prompts = [{ promptId: 'q1', text: 'الأخطبوط عندو ___ قلوب', answer: null }];
+
+  it('asks for a believable fake, and says so when it is the truth', async () => {
+    vi.mocked(submitAnswer).mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'ANSWER_IS_TRUE', message: 'true' },
+    });
+    render(<PlayerGame room={room({ game: liarGame })} me={me({ prompts })} meId="a" />);
+    const box = screen.getByLabelText('جوابك');
+    expect(box).toHaveAttribute('placeholder', expect.stringContaining('كذّاب'));
+    fireEvent.change(box, { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: /ابعت/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('هاد الجواب الصح');
+  });
+
+  it('votes for what you believe is the truth', async () => {
+    const matchup = {
+      prompt: 'الأخطبوط عندو ___ قلوب',
+      answers: [
+        { id: 'm1', text: '3', reveal: null },
+        { id: 'm2', text: '5', reveal: null },
+        { id: 'm3', text: '8', reveal: null },
+      ],
+      votedPlayerIds: [],
+      voterCount: 3,
+      result: null,
+    };
+    render(
+      <PlayerGame
+        room={room({ phase: 'VOTING', game: { ...liarGame, matchup } })}
+        me={me({ voting: { canVote: true, myVote: null, myAnswerId: 'm3' } })}
+        meId="a"
+      />,
+    );
+    expect(screen.getByText(/وين الجواب الصح/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '8' })).not.toBeInTheDocument(); // my own fake
+    fireEvent.click(screen.getByRole('button', { name: '3' }));
+    await waitFor(() => expect(castVote).toHaveBeenCalledWith('m1'));
+  });
+
+  it('at the reveal, adds up points from finding the truth and from fooling others', () => {
+    const reveal = (
+      kind: 'PLAYER' | 'TRUTH' | 'DECOY',
+      authorIds: string[],
+      voterIds: string[],
+      points: number,
+    ) => ({
+      kind,
+      authorIds,
+      voterIds,
+      points,
+    });
+    const matchup = {
+      prompt: 'الأخطبوط عندو ___ قلوب',
+      answers: [
+        { id: 'm1', text: '3', reveal: reveal('TRUTH', [], ['a'], 400) },
+        { id: 'm2', text: '5', reveal: reveal('PLAYER', ['a'], ['b'], 200) },
+        { id: 'm3', text: '8', reveal: reveal('DECOY', [], ['c'], 0) },
+      ],
+      votedPlayerIds: ['a', 'b', 'c'],
+      voterCount: 3,
+      result: { winnerAnswerId: null, sweep: false, forfeit: false },
+    };
+    render(
+      <PlayerGame
+        room={room({ phase: 'MATCHUP_REVEAL', game: { ...liarGame, matchup } })}
+        me={me({})}
+        meId="a"
+      />,
+    );
+    expect(screen.getByText('+600')).toBeInTheDocument();
+  });
+});

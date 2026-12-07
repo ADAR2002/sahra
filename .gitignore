@@ -1,6 +1,8 @@
 node_modules/
 dist/
 coverage/
+# gen:trivia writes questions here for a human to read
+apps/server/review/
 *.tsbuildinfo
 
 # env files hold real config/secrets; only the .example files are committed

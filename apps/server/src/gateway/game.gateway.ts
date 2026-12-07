@@ -257,6 +257,7 @@ export class GameGateway implements OnGatewayInit, OnGatewayDisconnect, BeforeAp
         seed: randomInt(0x7fffffff),
         // Reads a ready-made pack (or the static one): never waits on a model.
         pack: await this.content.packForGame(state.theme, state.usedPackIds),
+        trivia: await this.content.triviaForGame(state.usedPackIds),
       }));
       const game = result.state.game;
       this.logger.log(

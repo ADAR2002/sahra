@@ -95,8 +95,13 @@ describe('AI packs (integration, mock model)', () => {
     expect(host.room?.game?.pack.source).toBe('ai');
 
     const state = await t.rooms().get(code);
-    expect(state?.usedPackIds).toHaveLength(2);
-    expect(new Set(state?.usedPackIds)).toEqual(new Set(shelf));
+    const schoolPacks = state!.usedPackIds.filter((id) => id.startsWith('ai-school-'));
+    expect(new Set(schoolPacks)).toEqual(new Set(shelf));
+    // "مين الكذّاب" questions follow the same rule: two games, two different
+    // trivia packs, and by the second game the AI ones are ready.
+    const triviaPacks = state!.usedPackIds.filter((id) => id.includes('trivia'));
+    expect(new Set(triviaPacks).size).toBe(2);
+    expect(state!.game!.triviaPackId).toMatch(/^ai-trivia-/);
   }, 20_000);
 
   it('falls back to the static pack when writing fails (and the game still starts)', async () => {

@@ -25,8 +25,16 @@ export type RoomPhase =
   | 'ROUND_RESULTS'
   | 'GAME_OVER';
 
-/** PAIRS: two players answer each prompt, the rest vote. FINAL: everyone answers one prompt. */
-export type RoundKind = 'PAIRS' | 'FINAL';
+/**
+ * PAIRS: two players answer each prompt, the rest vote.
+ * LIAR ("مين الكذّاب"): everyone writes a fake answer to a true-but-strange
+ * question, then everyone hunts for the real answer among the fakes.
+ * FINAL: everyone answers one prompt.
+ */
+export type RoundKind = 'PAIRS' | 'LIAR' | 'FINAL';
+
+/** Where an answer on screen came from. Secret until the reveal. */
+export type AnswerKind = 'PLAYER' | 'TRUTH' | 'DECOY';
 
 /** What clients see about a player. Never contains tokens or socket ids. */
 export interface PlayerView {
@@ -94,7 +102,20 @@ export interface AnswerView {
   /** Null = the player didn't answer in time. */
   text: string | null;
   /** Authors and votes stay secret until the reveal. */
-  reveal: { authorId: string; voterIds: string[]; points: number } | null;
+  reveal: AnswerReveal | null;
+}
+
+export interface AnswerReveal {
+  /**
+   * Who wrote it. Usually one player; in LIAR, players who wrote the same fake
+   * share one card. Empty for the real answer and the AI's fake.
+   */
+  authorIds: string[];
+  kind: AnswerKind;
+  /** Who voted for it (in LIAR: who picked it as the truth). */
+  voterIds: string[];
+  /** What its authors earned from it (in LIAR, on the real answer: what each finder earned). */
+  points: number;
 }
 
 export interface MatchupResultView {

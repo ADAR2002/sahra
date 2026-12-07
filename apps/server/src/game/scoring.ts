@@ -1,4 +1,4 @@
-import { POINTS } from './rules.js';
+import { LIAR_POINTS, POINTS } from './rules.js';
 
 export interface ScoredAnswer {
   id: string;
@@ -55,4 +55,51 @@ export function scoreMatchup(
   const sweep = max === totalVotes && totalVotes >= 2;
   points[winner]! += POINTS.WIN * multiplier + (sweep ? POINTS.SWEEP * multiplier : 0);
   return { points, winnerAnswerId: winner, sweep, forfeit: false };
+}
+
+export interface LiarAnswer {
+  id: string;
+  kind: 'PLAYER' | 'TRUTH' | 'DECOY';
+  authorIds: readonly string[];
+}
+
+export interface LiarScore {
+  /** For the screen, by answer id: what its authors got (on the truth: what each finder got). */
+  answerPoints: Record<string, number>;
+  /** What actually goes on the scoreboard, by player id. */
+  playerPoints: Record<string, number>;
+}
+
+/**
+ * Scores one "مين الكذّاب" question. `votes` maps voter id → the answer they
+ * believed was true.
+ *   - picked the truth: +200×m for the voter
+ *   - picked a player's fake: +100×m for each author of that fake
+ *   - picked the AI's fake: nobody scores (the AI isn't playing)
+ */
+export function scoreLiar(
+  answers: readonly LiarAnswer[],
+  votes: Readonly<Record<string, string>>,
+  multiplier: number,
+): LiarScore {
+  const answerPoints: Record<string, number> = {};
+  const playerPoints: Record<string, number> = {};
+  const add = (bucket: Record<string, number>, key: string, n: number) => {
+    bucket[key] = (bucket[key] ?? 0) + n;
+  };
+
+  for (const [voterId, answerId] of Object.entries(votes)) {
+    const answer = answers.find((a) => a.id === answerId);
+    if (!answer) continue;
+    if (answer.kind === 'TRUTH') {
+      const points = LIAR_POINTS.TRUTH * multiplier;
+      answerPoints[answer.id] = points;
+      add(playerPoints, voterId, points);
+    } else if (answer.kind === 'PLAYER') {
+      const points = LIAR_POINTS.FOOLED * multiplier;
+      add(answerPoints, answer.id, points);
+      for (const authorId of answer.authorIds) add(playerPoints, authorId, points);
+    }
+  }
+  return { answerPoints, playerPoints };
 }

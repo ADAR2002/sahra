@@ -5,7 +5,7 @@ import { castVote, restartGame, submitAnswer } from '../../lib/room-actions';
 import { Countdown } from '../Countdown';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { PromptText } from '../PromptText';
-import { MEDALS, ranked, roundHint, roundTitle } from './game-utils';
+import { MEDALS, myRevealPoints, ranked, roundHint, roundTitle } from './game-utils';
 
 /** The phone during a game: what THIS player can do right now. */
 export function PlayerGame({
@@ -42,7 +42,7 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
   switch (room.phase) {
     case 'ROUND_INTRO':
       return (
-        <Message emoji="🤔" title={roundTitle(game)}>
+        <Message emoji={game.roundKind === 'LIAR' ? '🤥' : '🤔'} title={roundTitle(game)}>
           {roundHint(game)}
           {game.multiplier > 1 && <b className="block text-amber-300">النقاط ×{game.multiplier}</b>}
         </Message>
@@ -71,7 +71,12 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
             </p>
           )}
           {/* key: a fresh form (empty text) for each prompt */}
-          <AnswerForm key={prompt.promptId} promptId={prompt.promptId} text={prompt.text} />
+          <AnswerForm
+            key={prompt.promptId}
+            promptId={prompt.promptId}
+            text={prompt.text}
+            liar={game.roundKind === 'LIAR'}
+          />
         </>
       );
     }
@@ -92,6 +97,7 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
         <>
           <Countdown deadline={room.deadline} size="sm" />
           <VoteButtons
+            liar={game.roundKind === 'LIAR'}
             prompt={matchup.prompt}
             options={matchup.answers.filter((a) => a.text !== null && a.id !== voting.myAnswerId)}
           />
@@ -100,9 +106,7 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
     }
 
     case 'MATCHUP_REVEAL': {
-      const myPoints = room.game?.matchup?.answers
-        .filter((a) => a.reveal?.authorId === meId)
-        .reduce((sum, a) => sum + (a.reveal?.points ?? 0), 0);
+      const myPoints = myRevealPoints(room.game?.matchup, meId);
       return (
         <Message emoji="📺" title="اطّلع عالشاشة">
           {myPoints ? (
@@ -123,7 +127,16 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
   }
 }
 
-function AnswerForm({ promptId, text }: { promptId: string; text: string }) {
+function AnswerForm({
+  promptId,
+  text,
+  liar,
+}: {
+  promptId: string;
+  text: string;
+  /** "مين الكذّاب": the player writes a believable FAKE answer. */
+  liar: boolean;
+}) {
   const [answer, setAnswer] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -151,7 +164,7 @@ function AnswerForm({ promptId, text }: { promptId: string; text: string }) {
         onChange={(e) => setAnswer(e.target.value)}
         rows={3}
         maxLength={ANSWER_MAX_LENGTH * 2 /* emoji are 2 UTF-16 units; zod checks the real limit */}
-        placeholder="اكتب جوابك الهضامة هون…"
+        placeholder={liar ? 'اكتب جواب كذّاب بس بينصدّق…' : 'اكتب جوابك الهضامة هون…'}
         aria-label="جوابك"
         className="resize-none rounded-xl bg-indigo-900 px-4 py-3 text-xl outline-none focus:ring-2 focus:ring-amber-400"
       />
@@ -179,7 +192,9 @@ function AnswerForm({ promptId, text }: { promptId: string; text: string }) {
 function VoteButtons({
   prompt,
   options,
+  liar,
 }: {
+  liar: boolean;
   prompt: string;
   options: { id: string; text: string | null }[];
 }) {
@@ -196,7 +211,9 @@ function VoteButtons({
   return (
     <div className="flex w-full flex-col gap-4">
       <PromptText text={prompt} className="text-center text-lg text-indigo-200" />
-      <p className="text-center text-2xl font-extrabold">شو الأهضم؟</p>
+      <p className="text-center text-2xl font-extrabold">
+        {liar ? 'وين الجواب الصح؟ 🕵️' : 'شو الأهضم؟'}
+      </p>
       {options.map((option) => (
         <button
           key={option.id}

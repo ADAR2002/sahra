@@ -1,4 +1,4 @@
-import type { GameView, PlayerView, RoomView } from '@sahra/shared';
+import type { GameView, MatchupView, PlayerView, RoomView } from '@sahra/shared';
 
 export const playerById = (room: RoomView, id: string): PlayerView | undefined =>
   room.players.find((p) => p.id === id);
@@ -13,15 +13,44 @@ export function ranked(players: PlayerView[]): { player: PlayerView; rank: numbe
 }
 
 export function roundTitle(game: GameView): string {
-  return game.roundKind === 'FINAL'
-    ? 'الجولة الأخيرة!'
-    : `الجولة ${game.round} من ${game.roundCount}`;
+  switch (game.roundKind) {
+    case 'FINAL':
+      return 'الجولة الأخيرة!';
+    case 'LIAR':
+      return 'مين الكذّاب؟';
+    case 'PAIRS':
+      return `الجولة ${game.round} من ${game.roundCount}`;
+  }
 }
 
 export function roundHint(game: GameView): string {
-  return game.roundKind === 'FINAL'
-    ? 'كلكن بتجاوبوا عنفس السؤال، وكلكن بتصوّتوا'
-    : 'كل سؤال إلو لاعبين اتنين، والباقيين بيصوّتوا عالأهضم';
+  switch (game.roundKind) {
+    case 'FINAL':
+      return 'كلكن بتجاوبوا عنفس السؤال، وكلكن بتصوّتوا';
+    case 'LIAR':
+      return 'معلومة غريبة بس حقيقية: اكتبوا جواب كذّاب بينصدّق، وبعدين دوّروا عالجواب الصح';
+    case 'PAIRS':
+      return 'كل سؤال إلو لاعبين اتنين، والباقيين بيصوّتوا عالأهضم';
+  }
+}
+
+export function roundEmoji(game: GameView): string {
+  return game.roundKind === 'FINAL' ? '🔥' : game.roundKind === 'LIAR' ? '🤥' : '🎬';
+}
+
+/**
+ * What one player earned on the matchup being revealed: their own answers'
+ * points, plus (in LIAR) the points for having found the truth.
+ */
+export function myRevealPoints(matchup: MatchupView | null | undefined, meId: string): number {
+  if (!matchup) return 0;
+  return matchup.answers.reduce((sum, a) => {
+    const r = a.reveal;
+    if (!r) return sum;
+    if (r.authorIds.includes(meId)) return sum + r.points;
+    if (r.kind === 'TRUTH' && r.voterIds.includes(meId)) return sum + r.points;
+    return sum;
+  }, 0);
 }
 
 export const MEDALS = ['🥇', '🥈', '🥉'];

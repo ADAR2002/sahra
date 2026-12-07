@@ -24,7 +24,9 @@ export type AckErrorCode =
   | 'INVALID_SESSION'
   | 'WRONG_PHASE'
   | 'ALREADY_SUBMITTED'
-  | 'ANSWER_BLOCKED';
+  | 'ANSWER_BLOCKED'
+  /** LIAR round: the "fake" a player wrote is actually the real answer. */
+  | 'ANSWER_IS_TRUE';
 
 export const ok = <T>(data: T): Ack<T> => ({ ok: true, data });
 

@@ -1,17 +1,20 @@
-import { MIN_PLAYERS } from '@sahra/shared';
+import { MIN_PLAYERS, type RoundKind } from '@sahra/shared';
 import { type GameError, type GameErrorCode, gameError } from './room.errors.js';
 import type {
   Actor,
   GameState,
+  MatchupAnswer,
   MatchupState,
   RoomContext,
+  RoundPrompt,
   RoomEvent,
   RoomState,
 } from './room.state.js';
 import { assignPairs } from './assign.js';
+import { answerKey, sameAnswer } from './normalize.js';
 import { Rng } from './random.js';
-import { roundConfig, ROUNDS } from './rules.js';
-import { scoreMatchup } from './scoring.js';
+import { LIAR_QUESTIONS, roundConfig, ROUNDS } from './rules.js';
+import { scoreLiar, scoreMatchup } from './scoring.js';
 import { DEFAULT_TIMINGS, type Timings } from './timings.js';
 
 /**
@@ -59,10 +62,18 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
         return fail('NOT_ENOUGH_PLAYERS', `Need at least ${MIN_PLAYERS} connected players`);
       }
       if (event.pack.prompts.length === 0) return fail('NOT_ALLOWED', 'Prompt pack is empty');
+      if (
+        event.trivia.questions.length === 0 ||
+        event.trivia.questions.some((q) => q.decoys.length === 0)
+      ) {
+        return fail('NOT_ALLOWED', 'Trivia pack is empty or a question has no fakes');
+      }
 
       const rng = new Rng(event.seed);
       for (const p of draft.players) p.score = 0;
-      if (!draft.usedPackIds.includes(event.pack.id)) draft.usedPackIds.push(event.pack.id);
+      for (const id of [event.pack.id, event.trivia.id]) {
+        if (!draft.usedPackIds.includes(id)) draft.usedPackIds.push(id);
+      }
       draft.game = {
         rngState: 0,
         packId: event.pack.id,
@@ -70,6 +81,9 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
         packSource: event.pack.source,
         deck: rng.shuffle(event.pack.prompts),
         deckIndex: 0,
+        triviaPackId: event.trivia.id,
+        triviaDeck: rng.shuffle(event.trivia.questions),
+        triviaIndex: 0,
         round: 0,
         prompts: [],
         submissions: [],
@@ -104,6 +118,11 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
         if (hasSubmitted(game, event.playerId, prompt.id)) {
           return fail('ALREADY_SUBMITTED', 'Already answered');
         }
+        // LIAR: a "fake" that is really the truth would hand everyone free points.
+        const truth = prompt.truth;
+        if (truth && [truth.answer, ...truth.alternates].some((t) => sameAnswer(t, event.text))) {
+          return fail('ANSWER_IS_TRUE', 'That is the real answer: write a fake one');
+        }
         game.submissions.push({ promptId: prompt.id, authorId: event.playerId, text: event.text });
         maybeFinishAnswering(draft, game, step);
         return CHANGED;
@@ -121,7 +140,7 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
         }
         const answer = matchup.answers.find((a) => a.id === event.answerId);
         if (!answer || answer.text === null) return fail('NOT_ALLOWED', 'No such answer');
-        if (answer.authorId === event.playerId) {
+        if (answer.authorIds.includes(event.playerId)) {
           return fail('NOT_ALLOWED', 'You cannot vote for yourself');
         }
         matchup.votes[event.playerId] = answer.id;
@@ -182,22 +201,55 @@ function startRound(s: RoomState, game: GameState, round: number, step: Step): v
   game.matchups = [];
   game.matchupIndex = 0;
   game.roundPoints = Object.fromEntries(playerIds.map((id) => [id, 0]));
-  game.prompts =
-    config.kind === 'PAIRS'
-      ? assignPairs(playerIds, step.rng).map((pair) => ({
-          id: step.rng.id(),
-          text: drawPrompt(game),
-          authorIds: pair,
-        }))
-      : [{ id: step.rng.id(), text: drawPrompt(game), authorIds: playerIds }];
+  game.prompts = roundPrompts(config.kind, game, playerIds, step);
   s.phase = 'ROUND_INTRO';
   s.deadline = step.now + step.t.roundIntroMs;
 }
 
+function roundPrompts(
+  kind: RoundKind,
+  game: GameState,
+  playerIds: string[],
+  step: Step,
+): RoundPrompt[] {
+  switch (kind) {
+    case 'PAIRS':
+      return assignPairs(playerIds, step.rng).map((pair) => ({
+        id: step.rng.id(),
+        text: drawPrompt(game),
+        authorIds: pair,
+        truth: null,
+      }));
+    case 'LIAR':
+      // Everyone writes a fake for every question.
+      return Array.from({ length: LIAR_QUESTIONS }, () => {
+        const card = drawTrivia(game);
+        return {
+          id: step.rng.id(),
+          text: card.question,
+          authorIds: playerIds,
+          truth: {
+            answer: card.answer,
+            alternates: card.alternates,
+            decoy: step.rng.pick(card.decoys),
+          },
+        };
+      });
+    case 'FINAL':
+      return [{ id: step.rng.id(), text: drawPrompt(game), authorIds: playerIds, truth: null }];
+  }
+}
+
 function beginAnswering(s: RoomState, game: GameState, step: Step): void {
-  const isFinal = roundConfig(game.round).kind === 'FINAL';
+  const { kind } = roundConfig(game.round);
   s.phase = 'ANSWERING';
-  s.deadline = step.now + (isFinal ? step.t.finalAnsweringMs : step.t.answeringMs);
+  s.deadline =
+    step.now +
+    (kind === 'FINAL'
+      ? step.t.finalAnsweringMs
+      : kind === 'LIAR'
+        ? step.t.liarAnsweringMs
+        : step.t.answeringMs);
 }
 
 function maybeFinishAnswering(s: RoomState, game: GameState, step: Step): void {
@@ -222,9 +274,12 @@ function endAnswering(s: RoomState, game: GameState, step: Step): void {
   const playerIds = s.players.map((p) => p.id);
 
   game.matchups = game.prompts.flatMap((prompt): MatchupState[] => {
-    let answers = prompt.authorIds.map((authorId) => ({
+    if (prompt.truth) return [liarMatchup(game, prompt, prompt.truth, playerIds, step)];
+
+    let answers: MatchupAnswer[] = prompt.authorIds.map((authorId) => ({
       id: step.rng.id(),
-      authorId,
+      authorIds: [authorId],
+      kind: 'PLAYER',
       text: submissionOf(game, authorId, prompt.id),
     }));
     // In the final, a missing answer is simply not on screen.
@@ -249,6 +304,45 @@ function endAnswering(s: RoomState, game: GameState, step: Step): void {
   else enterMatchup(s, game, step);
 }
 
+/**
+ * A LIAR question on screen: every player's fake (identical fakes merged into
+ * one card with several authors), the AI's fake, and the truth, shuffled.
+ * Everyone votes for what they believe is real.
+ */
+function liarMatchup(
+  game: GameState,
+  prompt: RoundPrompt,
+  truth: NonNullable<RoundPrompt['truth']>,
+  playerIds: string[],
+  step: Step,
+): MatchupState {
+  const fakes = new Map<string, MatchupAnswer>();
+  for (const authorId of prompt.authorIds) {
+    const text = submissionOf(game, authorId, prompt.id);
+    if (text === null) continue;
+    const key = answerKey(text);
+    const same = fakes.get(key);
+    if (same) same.authorIds.push(authorId);
+    else fakes.set(key, { id: step.rng.id(), authorIds: [authorId], kind: 'PLAYER', text });
+  }
+  const answers: MatchupAnswer[] = [
+    ...fakes.values(),
+    { id: step.rng.id(), authorIds: [], kind: 'TRUTH', text: truth.answer },
+  ];
+  // A player who wrote the AI's fake word for word takes its place (and its points).
+  if (!fakes.has(answerKey(truth.decoy))) {
+    answers.push({ id: step.rng.id(), authorIds: [], kind: 'DECOY', text: truth.decoy });
+  }
+  return {
+    promptId: prompt.id,
+    prompt: prompt.text,
+    answers: step.rng.shuffle(answers),
+    voterIds: playerIds,
+    votes: {},
+    result: null,
+  };
+}
+
 function enterMatchup(s: RoomState, game: GameState, step: Step): void {
   const matchup = currentMatchup(game);
   // Only one answer: nothing to vote on, it wins by forfeit.
@@ -270,18 +364,36 @@ function maybeFinishVoting(s: RoomState, game: GameState, step: Step): void {
 
 function reveal(s: RoomState, game: GameState, step: Step): void {
   const matchup = currentMatchup(game);
-  const { multiplier } = roundConfig(game.round);
-  matchup.result = scoreMatchup(matchup.answers, matchup.votes, multiplier);
+  const { kind, multiplier } = roundConfig(game.round);
+  const playerPoints: Record<string, number> = {};
 
-  for (const answer of matchup.answers) {
-    const points = matchup.result.points[answer.id] ?? 0;
-    const player = s.players.find((p) => p.id === answer.authorId);
+  if (kind === 'LIAR') {
+    const score = scoreLiar(matchup.answers, matchup.votes, multiplier);
+    matchup.result = {
+      points: score.answerPoints,
+      winnerAnswerId: null,
+      sweep: false,
+      forfeit: false,
+    };
+    Object.assign(playerPoints, score.playerPoints);
+  } else {
+    matchup.result = scoreMatchup(matchup.answers, matchup.votes, multiplier);
+    for (const answer of matchup.answers) {
+      const points = matchup.result.points[answer.id] ?? 0;
+      for (const authorId of answer.authorIds) {
+        playerPoints[authorId] = (playerPoints[authorId] ?? 0) + points;
+      }
+    }
+  }
+
+  for (const [playerId, points] of Object.entries(playerPoints)) {
+    const player = s.players.find((p) => p.id === playerId);
     if (!player || points === 0) continue;
     player.score += points;
     game.roundPoints[player.id] = (game.roundPoints[player.id] ?? 0) + points;
   }
   s.phase = 'MATCHUP_REVEAL';
-  s.deadline = step.now + step.t.revealMs;
+  s.deadline = step.now + (kind === 'LIAR' ? step.t.liarRevealMs : step.t.revealMs);
 }
 
 function nextMatchup(s: RoomState, game: GameState, step: Step): void {
@@ -343,6 +455,12 @@ function drawPrompt(game: GameState): string {
   const card = game.deck[game.deckIndex % game.deck.length]!;
   game.deckIndex++;
   return card.text;
+}
+
+function drawTrivia(game: GameState) {
+  const card = game.triviaDeck[game.triviaIndex % game.triviaDeck.length]!;
+  game.triviaIndex++;
+  return card;
 }
 
 function currentMatchup(game: GameState): MatchupState {

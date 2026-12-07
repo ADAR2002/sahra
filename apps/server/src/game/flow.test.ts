@@ -3,6 +3,7 @@ import { startEvent } from '../../test/game-fixtures.js';
 import { createRoom, reduce, type ReduceResult } from './room.reducer.js';
 import type { RoomEvent, RoomState } from './room.state.js';
 import { toMeView, toRoomView } from './room.view.js';
+import { LIAR_POINTS } from './rules.js';
 import { DEFAULT_TIMINGS as T } from './timings.js';
 
 // ── harness ────────────────────────────────────────────────────────────────
@@ -79,7 +80,7 @@ function voteAll(w: World, except: string[] = []): void {
   const m = matchup(w);
   for (const voter of m.voterIds) {
     if (except.includes(voter) || w.state.phase !== 'VOTING') continue;
-    const pick = m.answers.find((a) => a.text !== null && a.authorId !== voter)!;
+    const pick = m.answers.find((a) => a.text !== null && !a.authorIds.includes(voter))!;
     send(w, { type: 'VOTE_CAST', playerId: voter, answerId: pick.id });
   }
 }
@@ -187,9 +188,13 @@ describe('answering', () => {
     for (const id of ['a', 'b', 'c']) answer(w, id);
     expect(w.state.phase).not.toBe('ANSWERING');
 
-    const withD = w.state.game!.matchups.filter((m) => m.answers.some((a) => a.authorId === 'd'));
+    const withD = w.state.game!.matchups.filter((m) =>
+      m.answers.some((a) => a.authorIds.includes('d')),
+    );
     expect(withD).toHaveLength(2);
-    for (const m of withD) expect(m.answers.find((a) => a.authorId === 'd')!.text).toBeNull();
+    for (const m of withD) {
+      expect(m.answers.find((a) => a.authorIds.includes('d'))!.text).toBeNull();
+    }
   });
 
   it('the last missing player disconnecting ends answering', () => {
@@ -243,7 +248,7 @@ describe('voting', () => {
   it('authors cannot vote on their own prompt; voters vote once', () => {
     const w = toVoting();
     const m = matchup(w);
-    const [author] = m.answers.map((a) => a.authorId);
+    const [author] = m.answers.flatMap((a) => a.authorIds);
     const voter = m.voterIds[0]!;
     const answerId = m.answers[0]!.id;
 
@@ -286,6 +291,138 @@ describe('voting', () => {
   });
 });
 
+describe('round 2: مين الكذّاب (LIAR)', () => {
+  /** Plays round 1 with everyone, then stops at the round 2 intro. */
+  function toLiar(ids = ['a', 'b', 'c']) {
+    const w = newWorld(ids);
+    while (w.state.game!.round < 2) {
+      if (w.state.phase === 'ANSWERING') for (const id of ids) answer(w, id);
+      else if (w.state.phase === 'VOTING') voteAll(w);
+      else tick(w);
+    }
+    return w;
+  }
+
+  /** At ANSWERING, every player has written their fakes. */
+  function toLiarVoting(ids = ['a', 'b', 'c']) {
+    const w = toLiar(ids);
+    tick(w);
+    for (const id of ids) answer(w, id);
+    return w;
+  }
+
+  const kindOf = (w: World, kind: 'PLAYER' | 'TRUTH' | 'DECOY') =>
+    matchup(w).answers.filter((a) => a.kind === kind);
+
+  it('asks everyone the same 2 questions, with the truth kept on the server', () => {
+    const w = toLiar();
+    expect(w.state.phase).toBe('ROUND_INTRO');
+    const prompts = w.state.game!.prompts;
+    expect(prompts).toHaveLength(2);
+    for (const p of prompts) {
+      expect(p.authorIds).toEqual(['a', 'b', 'c']);
+      expect(p.truth?.answer).toMatch(/^truth /);
+    }
+    tick(w);
+    expect(w.state.deadline).toBe(w.now + T.liarAnsweringMs);
+    // The phone gets the question, never the answer.
+    expect(JSON.stringify(toMeView(w.state, 'a'))).not.toMatch(/truth|decoy/);
+  });
+
+  it('rejects a "fake" that is really the truth, in any spelling', () => {
+    const w = toLiar();
+    tick(w);
+    const p = w.state.game!.prompts[0]!;
+    const n = p.truth!.answer.split(' ')[1];
+    for (const text of [`truth ${n}`, `  TRUTH   ${n}!`, `real ${n}`]) {
+      expect(attempt(w, { type: 'ANSWER_SUBMITTED', playerId: 'a', promptId: p.id, text })).toBe(
+        'ANSWER_IS_TRUE',
+      );
+    }
+    expect(
+      attempt(w, { type: 'ANSWER_SUBMITTED', playerId: 'a', promptId: p.id, text: 'a lie' }),
+    ).toBeNull();
+  });
+
+  it('shows every fake, the AI fake and the truth; everyone votes', () => {
+    const w = toLiarVoting();
+    expect(w.state.phase).toBe('VOTING');
+    expect(kindOf(w, 'PLAYER')).toHaveLength(3);
+    expect(kindOf(w, 'TRUTH')).toHaveLength(1);
+    expect(kindOf(w, 'DECOY')).toHaveLength(1);
+    expect(matchup(w).voterIds).toEqual(['a', 'b', 'c']);
+  });
+
+  it("you can't pick your own fake", () => {
+    const w = toLiarVoting();
+    const mine = matchup(w).answers.find((a) => a.authorIds.includes('a'))!;
+    expect(attempt(w, { type: 'VOTE_CAST', playerId: 'a', answerId: mine.id })).toBe('NOT_ALLOWED');
+  });
+
+  it('identical fakes share one card; a fake equal to the AI fake replaces it', () => {
+    const w = toLiar();
+    tick(w);
+    const [q1, q2] = w.state.game!.prompts;
+    const write = (playerId: string, promptId: string, text: string) =>
+      send(w, { type: 'ANSWER_SUBMITTED', playerId, promptId, text });
+    write('a', q1!.id, 'same lie');
+    write('b', q1!.id, 'Same  Lie!');
+    write('c', q1!.id, q1!.truth!.decoy);
+    for (const id of ['a', 'b', 'c']) write(id, q2!.id, `${id} lie`);
+
+    const players = kindOf(w, 'PLAYER');
+    expect(players.map((a) => a.authorIds)).toEqual(expect.arrayContaining([['a', 'b'], ['c']]));
+    expect(kindOf(w, 'DECOY')).toHaveLength(0);
+  });
+
+  it('scores ×2: the truth pays the finder, a fake pays its authors, the AI fake pays nobody', () => {
+    const w = toLiarVoting();
+    const truth = kindOf(w, 'TRUTH')[0]!;
+    const decoy = kindOf(w, 'DECOY')[0]!;
+    const fakeOfC = matchup(w).answers.find((a) => a.authorIds.includes('c'))!;
+    const before = Object.fromEntries(w.state.players.map((p) => [p.id, p.score]));
+
+    send(w, { type: 'VOTE_CAST', playerId: 'a', answerId: truth.id });
+    send(w, { type: 'VOTE_CAST', playerId: 'b', answerId: fakeOfC.id });
+    send(w, { type: 'VOTE_CAST', playerId: 'c', answerId: decoy.id });
+
+    expect(w.state.phase).toBe('MATCHUP_REVEAL');
+    expect(w.state.deadline).toBe(w.now + T.liarRevealMs);
+    const gained = (id: string) => w.state.players.find((p) => p.id === id)!.score - before[id]!;
+    expect(gained('a')).toBe(LIAR_POINTS.TRUTH * 2);
+    expect(gained('b')).toBe(0);
+    expect(gained('c')).toBe(LIAR_POINTS.FOOLED * 2);
+  });
+
+  it('nobody writing a fake still leaves the truth and the AI fake to choose from', () => {
+    const w = toLiar();
+    tick(w);
+    tick(w); // answering time runs out
+    expect(w.state.phase).toBe('VOTING');
+    expect(
+      matchup(w)
+        .answers.map((a) => a.kind)
+        .sort(),
+    ).toEqual(['DECOY', 'TRUTH']);
+  });
+
+  it('the reveal labels the truth and the AI fake; nothing leaks before it', () => {
+    const w = toLiarVoting();
+    const during = toRoomView(w.state, w.now).game!.matchup!;
+    expect(JSON.stringify(during)).not.toMatch(/TRUTH|DECOY|kind/);
+    voteAll(w);
+    const after = toRoomView(w.state, w.now).game!.matchup!;
+    expect(after.answers.map((a) => a.reveal!.kind).sort()).toEqual([
+      'DECOY',
+      'PLAYER',
+      'PLAYER',
+      'PLAYER',
+      'TRUTH',
+    ]);
+    expect(toRoomView(w.state, w.now).game!.roundKind).toBe('LIAR');
+  });
+});
+
 describe('final round and game over', () => {
   function toFinal(ids = ['a', 'b', 'c']) {
     const w = newWorld(ids);
@@ -311,7 +448,7 @@ describe('final round and game over', () => {
     const w = toFinal();
     tick(w);
     for (const id of ['a', 'b', 'c']) answer(w, id);
-    const own = matchup(w).answers.find((a) => a.authorId === 'a')!;
+    const own = matchup(w).answers.find((a) => a.authorIds.includes('a'))!;
     expect(attempt(w, { type: 'VOTE_CAST', playerId: 'a', answerId: own.id })).toBe('NOT_ALLOWED');
   });
 
@@ -383,7 +520,7 @@ describe('what clients get to see', () => {
     tick(w);
     for (const id of ['a', 'b', 'c']) answer(w, id);
     const m = matchup(w);
-    const author = m.answers[0]!.authorId;
+    const author = m.answers[0]!.authorIds[0]!;
     expect(toMeView(w.state, author).voting).toMatchObject({ canVote: false });
     expect(toMeView(w.state, m.voterIds[0]!).voting).toMatchObject({
       canVote: true,

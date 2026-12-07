@@ -19,3 +19,25 @@ body,
 body {
   @apply bg-indigo-950 font-sans text-indigo-50 antialiased;
 }
+
+/* LIAR reveal: cards uncover one after another (delay set inline per card). */
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.reveal-in {
+  animation: reveal-in 0.5s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal-in {
+    animation: none;
+  }
+}
