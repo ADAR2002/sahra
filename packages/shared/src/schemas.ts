@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CHARACTERS } from './characters.js';
 import {
   ANSWER_MAX_LENGTH,
   NICKNAME_MAX_LENGTH,
@@ -38,17 +39,33 @@ export const nicknameSchema = z
   .refine((s) => [...s].length <= NICKNAME_MAX_LENGTH, 'Nickname is too long');
 
 const idSchema = z.uuid();
+
+/** An index into CHARACTERS. */
+export const characterSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(CHARACTERS.length - 1);
 const tokenSchema = z.string().min(20).max(128);
 
 export const joinRoomPayloadSchema = z.object({
   roomCode: roomCodeSchema,
   nickname: nicknameSchema,
+  /** The character this phone had last time; taken or missing → the first free one. */
+  character: characterSchema.optional(),
 });
 export type JoinRoomPayload = z.input<typeof joinRoomPayloadSchema>;
 
 /** «سهرة بلا تلفزيون»: a phone opens a room with no shared screen and joins it as its first player. */
-export const createPhonesRoomPayloadSchema = z.object({ nickname: nicknameSchema });
+export const createPhonesRoomPayloadSchema = z.object({
+  nickname: nicknameSchema,
+  character: characterSchema.optional(),
+});
 export type CreatePhonesRoomPayload = z.input<typeof createPhonesRoomPayloadSchema>;
+
+/** Lobby: be someone else. */
+export const characterPickPayloadSchema = z.object({ character: characterSchema });
+export type CharacterPickPayload = z.input<typeof characterPickPayloadSchema>;
 
 export const playerRejoinPayloadSchema = z.object({
   roomCode: roomCodeSchema,

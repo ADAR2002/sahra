@@ -1,5 +1,5 @@
 import type { RoomScreen } from '@sahra/shared';
-import { MAX_PLAYERS } from '@sahra/shared';
+import { CHARACTERS, MAX_PLAYERS } from '@sahra/shared';
 import { commentaryEffects } from './commentary.js';
 import {
   applyGameEvent,
@@ -72,7 +72,7 @@ export function reduce(state: RoomState, event: RoomEvent, ctx: RoomContext): Re
       const player: PlayerState = {
         id: event.playerId,
         nickname: event.nickname,
-        color: firstFreeColor(state.players),
+        character: characterFor(state.players, event.character),
         tokenHash: event.tokenHash,
         socketId: event.socketId,
         joinedAt: ctx.now,
@@ -147,6 +147,20 @@ export function reduce(state: RoomState, event: RoomEvent, ctx: RoomContext): Re
         ? [{ type: 'END_SESSION', socketId: target.socketId, reason: 'KICKED' }]
         : [];
       return done(removePlayer(state, target.id), ctx, effects);
+    }
+
+    case 'CHARACTER_PICKED': {
+      const me = state.players.find((p) => p.id === event.playerId);
+      if (!me) return err('NOT_IN_ROOM', 'Not in this room');
+      if (state.phase !== 'LOBBY') return err('WRONG_PHASE', 'Pick your character in the lobby');
+      if (event.character < 0 || event.character >= CHARACTERS.length) {
+        return err('NOT_ALLOWED', 'No such character');
+      }
+      if (me.character === event.character) return unchanged(state);
+      if (state.players.some((p) => p.character === event.character)) {
+        return err('CHARACTER_TAKEN', 'Someone else is that character');
+      }
+      return done(updatePlayer(state, me.id, { character: event.character }), ctx);
     }
 
     case 'THEME_SELECTED': {
@@ -250,11 +264,15 @@ export function normalizeName(name: string): string {
   return name.toLocaleLowerCase();
 }
 
-function firstFreeColor(players: PlayerState[]): number {
-  const used = new Set(players.map((p) => p.color));
-  let color = 0;
-  while (used.has(color)) color++;
-  return color;
+/** The wanted character if nobody has it, else the first free one (MAX_PLAYERS < CHARACTERS). */
+function characterFor(players: PlayerState[], wanted?: number): number {
+  const used = new Set(players.map((p) => p.character));
+  if (wanted !== undefined && wanted >= 0 && wanted < CHARACTERS.length && !used.has(wanted)) {
+    return wanted;
+  }
+  let character = 0;
+  while (used.has(character)) character++;
+  return character;
 }
 
 function updatePlayer(state: RoomState, id: string, patch: Partial<PlayerState>): RoomState {

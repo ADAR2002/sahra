@@ -13,6 +13,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { Link, useSearchParams } from 'react-router';
 import { ConnectionBadge } from '../components/ConnectionBadge';
 import { PlayerGame } from '../components/game/PlayerGame';
+import { CharacterPicker } from '../components/CharacterPicker';
 import { HowToPlayDetails } from '../components/HowToPlay';
 import { PlayerMafia } from '../components/mafia/PlayerMafia';
 import { LiarSourcePicker, liarSourceLabel } from '../components/LiarSourcePicker';
@@ -263,11 +264,14 @@ function PlayerLobby({ room, meId }: { room: RoomView; meId: string }) {
   return (
     <div className="flex w-full max-w-sm flex-col items-center gap-6">
       {phones ? (
-        <InvitePanel code={room.code} />
+        <>
+          <InvitePanel code={room.code} />
+          <CharacterPicker room={room} meId={meId} />
+        </>
       ) : (
         <>
-          <PlayerAvatar player={me} size="lg" />
           <h1 className="text-3xl font-extrabold">أهلين {me.nickname}!</h1>
+          <CharacterPicker room={room} meId={meId} big />
         </>
       )}
 

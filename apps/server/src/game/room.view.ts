@@ -25,7 +25,7 @@ export function toRoomView(state: RoomState, now: number): RoomView {
     players: state.players.map((p) => ({
       id: p.id,
       nickname: p.nickname,
-      color: p.color,
+      character: p.character,
       connected: p.socketId !== null,
       isVip: p.id === state.vipId,
       score: p.score,

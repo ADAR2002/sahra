@@ -28,7 +28,9 @@ export type AckErrorCode =
   /** LIAR round: the "fake" a player wrote is actually the real answer. */
   | 'ANSWER_IS_TRUE'
   /** «عن الشلّة»: the hidden part isn't in the fact, or nothing else is left of it. */
-  | 'FACT_INVALID';
+  | 'FACT_INVALID'
+  /** Lobby: someone else in the room already is that character. */
+  | 'CHARACTER_TAKEN';
 
 export const ok = <T>(data: T): Ack<T> => ({ ok: true, data });
 

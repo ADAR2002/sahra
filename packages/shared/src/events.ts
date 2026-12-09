@@ -5,7 +5,9 @@ import type { CategoryPickPayload, RoomThemePayload } from './content.js';
 import type { MafiaNightPayload, MafiaVotePayload } from './mafia.js';
 import type { RoomModePayload } from './modes.js';
 import type { MeView, RoomView, SessionEndReason } from './room.js';
-import type { CreatePhonesRoomPayload,
+import type {
+  CharacterPickPayload,
+  CreatePhonesRoomPayload,
   AnswerSubmitPayload,
   EmptyPayload,
   HostRejoinPayload,
@@ -52,6 +54,8 @@ export interface ClientToServerEvents {
     ack: (res: Ack<JoinRoomResult>) => void,
   ) => void;
   'player:rejoin': (payload: PlayerRejoinPayload, ack: (res: Ack<RoomView>) => void) => void;
+  /** Lobby: switch to another (free) character. */
+  'player:character': (payload: CharacterPickPayload, ack: (res: Ack) => void) => void;
   'room:leave': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
   'answer:submit': (payload: AnswerSubmitPayload, ack: (res: Ack) => void) => void;
   /** «مين الكذّاب؟»: what my question this round is about (one of the options offered). */

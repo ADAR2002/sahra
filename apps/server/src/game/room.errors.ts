@@ -14,6 +14,7 @@ export type GameErrorCode = Extract<
   | 'ALREADY_SUBMITTED'
   | 'ANSWER_IS_TRUE'
   | 'FACT_INVALID'
+  | 'CHARACTER_TAKEN'
 >;
 
 export interface GameError {

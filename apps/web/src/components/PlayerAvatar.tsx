@@ -1,22 +1,47 @@
-import type { PlayerView } from '@sahra/shared';
+import { characterOf, type PlayerView } from '@sahra/shared';
 
-// Full class names (not built from strings) so Tailwind can find them when scanning.
-const COLORS = [
-  'bg-rose-500',
-  'bg-amber-400',
-  'bg-emerald-500',
-  'bg-sky-500',
-  'bg-violet-500',
-  'bg-pink-500',
-  'bg-lime-400',
-  'bg-orange-500',
-];
+// One colour per character (same order as CHARACTERS). Full class names, not
+// built from strings, so Tailwind can find them when scanning.
+export const CHARACTER_COLORS = [
+  'bg-amber-300', // 🦉
+  'bg-orange-300', // 🐪
+  'bg-rose-400', // 🦊
+  'bg-pink-300', // 🐱
+  'bg-lime-300', // 🐸
+  'bg-emerald-400', // 🐢
+  'bg-red-400', // 🌶️
+  'bg-green-300', // 🍉
+  'bg-yellow-600', // 🧆
+  'bg-sky-300', // 🫖
+  'bg-yellow-300', // 🐝
+  'bg-teal-300', // 🌵
+] as const;
 
 const SIZES = {
-  sm: 'size-9 text-base',
-  md: 'size-14 text-2xl',
-  lg: 'size-24 text-5xl',
+  sm: 'size-9 text-xl',
+  md: 'size-14 text-3xl',
+  lg: 'size-24 text-6xl',
 };
+
+/** A character's face: its emoji on its colour. */
+export function CharacterFace({
+  character,
+  size = 'md',
+  dim = false,
+}: {
+  character: number;
+  size?: keyof typeof SIZES;
+  dim?: boolean;
+}) {
+  return (
+    <span
+      className={`grid shrink-0 place-items-center rounded-full leading-none ${SIZES[size]} ${CHARACTER_COLORS[character] ?? CHARACTER_COLORS[0]} ${dim ? 'opacity-35 grayscale' : ''}`}
+      aria-hidden
+    >
+      {characterOf(character).emoji}
+    </span>
+  );
+}
 
 export function PlayerAvatar({
   player,
@@ -25,15 +50,12 @@ export function PlayerAvatar({
   player: PlayerView;
   size?: keyof typeof SIZES;
 }) {
-  // First character as the user sees it (keeps emoji and Arabic letters whole).
-  const initial = [...player.nickname][0] ?? '?';
   return (
-    <div
-      className={`relative grid shrink-0 place-items-center rounded-full font-extrabold text-indigo-950 ${SIZES[size]} ${COLORS[player.color % COLORS.length]} ${player.connected ? '' : 'opacity-35 grayscale'}`}
-      aria-hidden
-    >
-      {initial}
-      {player.isVip && <span className="absolute -top-3 text-xl">👑</span>}
+    <div className="relative shrink-0" aria-hidden>
+      <CharacterFace character={player.character} size={size} dim={!player.connected} />
+      {player.isVip && (
+        <span className="absolute -top-3 left-1/2 -translate-x-1/2 text-xl">👑</span>
+      )}
     </div>
   );
 }

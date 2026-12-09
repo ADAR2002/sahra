@@ -1,3 +1,4 @@
+import { characterSchema } from '@sahra/shared';
 import { z } from 'zod';
 
 /**
@@ -46,6 +47,14 @@ export const playerSession = {
     // not a seat another tab saved more recently.
     if (playerSession.remembered()?.playerId === mine?.playerId) remove(localStorage, PLAYER_KEY);
   },
+};
+
+const CHARACTER_KEY = 'sahra:character';
+
+/** The character last picked in this browser: asked for again on the next join (if free). */
+export const favoriteCharacter = {
+  load: () => read(localStorage, CHARACTER_KEY, characterSchema) ?? undefined,
+  save: (character: number) => write(localStorage, CHARACTER_KEY, character),
 };
 
 export const hostSession = {

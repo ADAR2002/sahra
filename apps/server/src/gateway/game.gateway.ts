@@ -13,6 +13,7 @@ import {
   type Ack,
   answerSubmitPayloadSchema,
   categoryPickPayloadSchema,
+  characterPickPayloadSchema,
   createPhonesRoomPayloadSchema,
   type CreateRoomResult,
   emptyPayloadSchema,
@@ -170,9 +171,9 @@ export class GameGateway
     @MessageBody() body: unknown,
   ): Promise<Ack<JoinRoomResult>> {
     return this.handle(async () => {
-      const { roomCode, nickname } = parsePayload(joinRoomPayloadSchema, body);
+      const { roomCode, nickname, character } = parsePayload(joinRoomPayloadSchema, body);
       this.requireNoSession(socket);
-      return this.joinAsPlayer(socket, roomCode, nickname);
+      return this.joinAsPlayer(socket, roomCode, nickname, character);
     });
   }
 
@@ -183,12 +184,12 @@ export class GameGateway
     @MessageBody() body: unknown,
   ): Promise<Ack<JoinRoomResult>> {
     return this.handle(async () => {
-      const { nickname } = parsePayload(createPhonesRoomPayloadSchema, body);
+      const { nickname, character } = parsePayload(createPhonesRoomPayloadSchema, body);
       this.requireNoSession(socket);
       // Nobody gets the host token: the room has no host screen to rejoin.
       const { state } = await this.rooms.createRoom(null, 'PHONES');
       this.logger.log(`room ${state.code} created (phones only)`);
-      return this.joinAsPlayer(socket, state.code, nickname);
+      return this.joinAsPlayer(socket, state.code, nickname, character);
     });
   }
 
@@ -196,6 +197,7 @@ export class GameGateway
     socket: AppSocket,
     roomCode: string,
     nickname: string,
+    character: number | undefined,
   ): Promise<JoinRoomResult> {
     const playerId = randomUUID();
     const playerToken = newSessionToken();
@@ -206,6 +208,7 @@ export class GameGateway
         nickname,
         tokenHash: hashSessionToken(playerToken),
         socketId: socket.id,
+        character,
       }),
     );
     // Join the channel BEFORE broadcasting, so the new player gets the snapshot too.
@@ -252,6 +255,22 @@ export class GameGateway
       );
       await this.detach(socket);
       this.publish(result);
+      return null;
+    });
+  }
+
+  @SubscribeMessage(clientEvent('player:character'))
+  pickCharacter(@ConnectedSocket() socket: AppSocket, @MessageBody() body: unknown): Promise<Ack> {
+    return this.handle(async () => {
+      const { character } = parsePayload(characterPickPayloadSchema, body);
+      const session = this.requireSession(socket);
+      if (session.role !== 'player')
+        throw new IntentError('NOT_ALLOWED', 'Only players have a character');
+      await this.run(session.roomCode, {
+        type: 'CHARACTER_PICKED',
+        playerId: session.playerId,
+        character,
+      });
       return null;
     });
   }

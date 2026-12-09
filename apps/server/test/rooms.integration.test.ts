@@ -61,8 +61,26 @@ describe('rooms & lobby (integration)', () => {
       const room = await client.waitForRoom((r) => r.players.length === 4);
       expect(nicknames(room)).toEqual(names);
       expect(room.players[0]?.isVip).toBe(true);
-      expect(new Set(room.players.map((p) => p.color)).size).toBe(4);
+      expect(new Set(room.players.map((p) => p.character)).size).toBe(4);
     }
+  });
+
+  it('characters: a phone asks for its old one, switches in the lobby, and can’t take a taken one', async () => {
+    const { host, code } = await createRoom();
+    const sami = await connect();
+    const joined = await sami.send('room:join', { roomCode: code, nickname: 'سامي', character: 6 });
+    assert(joined.ok);
+    expect(joined.data.room.players[0]?.character).toBe(6);
+    const lina = await joinAs(code, 'لينا');
+
+    const taken = await lina.phone.send('player:character', { character: 6 });
+    expect(taken.ok || taken.error.code).toBe('CHARACTER_TAKEN');
+    const bogus = await lina.phone.send('player:character', { character: 42 });
+    expect(bogus.ok || bogus.error.code).toBe('VALIDATION_ERROR');
+    assert((await lina.phone.send('player:character', { character: 9 })).ok);
+
+    const room = await host.waitForRoom((r) => r.players.some((p) => p.character === 9));
+    expect(room.players.map((p) => p.character)).toEqual([6, 9]);
   });
 
   it('accepts a lowercase room code from the phone keyboard', async () => {

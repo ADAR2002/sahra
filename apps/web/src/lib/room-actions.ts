@@ -7,7 +7,7 @@ import type {
   TriviaCategory,
 } from '@sahra/shared';
 import { setRoom } from './room-store';
-import { hostSession, type PlayerSession, playerSession } from './session';
+import { favoriteCharacter, hostSession, type PlayerSession, playerSession } from './session';
 import { request } from './socket';
 
 /** Errors that mean "this saved session is dead, forget it". */
@@ -48,7 +48,11 @@ export const ensureHostRoom = singleFlight(async (): Promise<Ack<null>> => {
 // ── phone ──────────────────────────────────────────────────────────────────
 
 export async function joinRoom(roomCode: string, nickname: string): Promise<Ack<null>> {
-  const res = await request('room:join', { roomCode, nickname });
+  const res = await request('room:join', {
+    roomCode,
+    nickname,
+    character: favoriteCharacter.load(),
+  });
   if (!res.ok) return res;
   playerSession.save({
     roomCode: res.data.room.code,
@@ -62,7 +66,10 @@ export async function joinRoom(roomCode: string, nickname: string): Promise<Ack<
 
 /** «سهرة بلا تلفزيون»: open a room with no host screen and sit in it first (as the VIP). */
 export async function createPhonesRoom(nickname: string): Promise<Ack<null>> {
-  const res = await request('room:create-phones', { nickname });
+  const res = await request('room:create-phones', {
+    nickname,
+    character: favoriteCharacter.load(),
+  });
   if (!res.ok) return res;
   playerSession.save({
     roomCode: res.data.room.code,
@@ -72,6 +79,13 @@ export async function createPhonesRoom(nickname: string): Promise<Ack<null>> {
   });
   setRoom(res.data.room);
   return { ok: true, data: null };
+}
+
+/** Lobby: become another (free) character; this browser remembers it for next time. */
+export async function pickCharacter(character: number): Promise<Ack> {
+  const res = await request('player:character', { character });
+  if (res.ok) favoriteCharacter.save(character);
+  return res;
 }
 
 export async function rejoinAsPlayer(session: PlayerSession): Promise<Ack<null>> {

@@ -15,7 +15,7 @@ vi.mock('../../lib/room-actions', () => ({
 const player = (id: string, isVip = false) => ({
   id,
   nickname: id.toUpperCase(),
-  color: 0,
+  character: 0,
   connected: true,
   isVip,
   score: 0,

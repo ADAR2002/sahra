@@ -31,7 +31,7 @@ function room(phase: RoomView['phase'], mafia: Partial<MafiaView> = {}): RoomVie
     players: ids.map((id, i) => ({
       id,
       nickname: names[id]!,
-      color: i,
+      character: i,
       connected: true,
       isVip: id === 'a',
       score: 0,

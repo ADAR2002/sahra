@@ -76,10 +76,36 @@ describe('joining', () => {
     ]);
   });
 
-  it('gives every player a distinct color, reusing freed ones', () => {
+  it('gives every player a distinct character, reusing freed ones', () => {
     let state = roomWith('a', 'b', 'c');
     state = apply(state, { type: 'PLAYER_LEFT', playerId: 'b' }, join('d'));
-    expect(state.players.map((p) => p.color)).toEqual([0, 2, 1]);
+    expect(state.players.map((p) => p.character)).toEqual([0, 2, 1]);
+  });
+
+  it('gives a returning phone its old character if nobody has it, else the first free one', () => {
+    const state = apply(
+      newRoom(),
+      { ...join('a'), character: 7 } as RoomEvent,
+      {
+        ...join('b'),
+        character: 7,
+      } as RoomEvent,
+    );
+    expect(state.players.map((p) => p.character)).toEqual([7, 0]);
+  });
+
+  it('lets a player switch to a free character in the lobby, and only there', () => {
+    const state = roomWith('a', 'b');
+    const pick = (playerId: string, character: number) =>
+      ({ type: 'CHARACTER_PICKED', playerId, character }) as const;
+    const moved = expectOk(reduce(state, pick('a', 5), ctx)).state;
+    expect(moved.players.find((p) => p.id === 'a')?.character).toBe(5);
+    expectError(reduce(moved, pick('b', 5), ctx), 'CHARACTER_TAKEN');
+    expectError(reduce(moved, pick('b', 99), ctx), 'NOT_ALLOWED');
+    expectError(reduce(moved, pick('zz', 3), ctx), 'NOT_IN_ROOM');
+    expect(reduce(moved, pick('a', 5), ctx)).toMatchObject({ ok: true, state: moved });
+    const started = { ...moved, phase: 'ANSWERING' as const };
+    expectError(reduce(started, pick('a', 3), ctx), 'WRONG_PHASE');
   });
 
   it('rejects a nickname already taken, ignoring case', () => {
@@ -123,7 +149,7 @@ describe('disconnect & rejoin', () => {
       { type: 'SOCKET_DISCONNECTED', socketId: 'sock-a' },
       { type: 'PLAYER_REJOINED', playerId: 'a', tokenHash: 'hash-a', socketId: 'new-sock' },
     );
-    expect(state.players[0]).toMatchObject({ id: 'a', socketId: 'new-sock', color: 0 });
+    expect(state.players[0]).toMatchObject({ id: 'a', socketId: 'new-sock', character: 0 });
   });
 
   it('rejects a wrong token and an unknown player with the same error', () => {

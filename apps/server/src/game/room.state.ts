@@ -28,9 +28,10 @@ import type { Timings } from './timings.js';
  *  8 = «عن الشلّة»: liarSource, the players' facts, questions about a player.
  *  9 = picking categories: pickerIndex, categoryPicks, a category per prompt.
  * 10 = bets on the last «مين الكذّاب؟» question: MatchupState.bets.
- * 11 = «سهرة بلا تلفزيون»: screen.)
+ * 11 = «سهرة بلا تلفزيون»: screen.
+ * 12 = character pick: PlayerState.character replaces color.)
  */
-export const ROOM_SCHEMA = 11;
+export const ROOM_SCHEMA = 12;
 
 /**
  * Server-side truth about a room. This is what lives in Redis.
@@ -75,7 +76,8 @@ export interface RoomState {
 export interface PlayerState {
   id: string;
   nickname: string;
-  color: number;
+  /** Index into CHARACTERS: unique within the room, picked in the lobby. */
+  character: number;
   tokenHash: string;
   /** The ONE socket holding this seat, or null if disconnected. */
   socketId: string | null;
@@ -225,6 +227,8 @@ export type RoomEvent =
       nickname: string;
       tokenHash: string;
       socketId: string;
+      /** The character this phone asked for (its last one); taken → the first free. */
+      character?: number;
     }
   | { type: 'PLAYER_REJOINED'; playerId: string; tokenHash: string; socketId: string }
   | { type: 'HOST_REJOINED'; tokenHash: string; socketId: string }
@@ -248,6 +252,8 @@ export type RoomEvent =
   | { type: 'DEADLINE_REACHED'; deadline: number }
   | { type: 'GAME_RESTARTED'; actor: Actor }
   | { type: 'THEME_SELECTED'; actor: Actor; theme: ThemeChoice }
+  /** Lobby: a player becomes another (free) character. */
+  | { type: 'CHARACTER_PICKED'; playerId: string; character: number }
   | { type: 'MODE_SELECTED'; actor: Actor; mode: GameMode }
   | { type: 'LIAR_SOURCE_SELECTED'; actor: Actor; source: LiarSource }
   /** Mafia: deal the roles (the shell rolls the seed, like GAME_STARTED). */

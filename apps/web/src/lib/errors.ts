@@ -18,6 +18,7 @@ const MESSAGES: Record<AckErrorCode, string> = {
   ANSWER_BLOCKED: 'جرّب جواب ألطف 🙏 في عيلة عم تتفرّج',
   ANSWER_IS_TRUE: 'هاد الجواب الصح! 😅 اكتب كذبة',
   FACT_INVALID: 'الجزء المخفي لازم يكون مكتوب بالجملة، وما يكون كل الجملة',
+  CHARACTER_TAKEN: 'في حدا أخد هالشخصية قبلك 😅 اختار غيرها',
 };
 
 export const errorMessage = (code: AckErrorCode): string => MESSAGES[code];

@@ -293,6 +293,19 @@ host token) and seats that phone as its first player, so it's the VIP 👑.
 - The engine needed nothing new: rooms already played on with the host screen offline, and the VIP
   already ran the lobby. A room opened from `/host` is unchanged.
 
+## Characters 🎭
+
+Every player is one of 12 characters of our own (`CHARACTERS` in `packages/shared/src/characters.ts`): an emoji, a
+Syrian nickname (🦉 البومة الفهمانة, 🌶️ الفليفلة الحرّة, 🫖 الإبريق الحامي…) and its own avatar colour.
+
+- Joining gives you a free one. The browser remembers your last pick (`localStorage`) and asks for it again
+  next time (`character` on `room:join` / `room:create-phones`); if someone already has it, you get the first
+  free one.
+- In the lobby, «غيّر شخصيتك 🎭» opens the grid: taken characters are greyed out with their owner's name.
+  `player:character` switches, the server refuses a taken one (`CHARACTER_TAKEN`), and once the game starts
+  characters are locked.
+- Ids are indexes: add new characters at the end, never reorder them (rooms in Redis keep the index).
+
 ## «مافيا الحارة» (the second mode)
 
 The host or VIP picks the mode in the lobby. 5–8 players; no points, one side wins.

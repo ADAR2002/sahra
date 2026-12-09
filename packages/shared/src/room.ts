@@ -58,8 +58,8 @@ export type AnswerKind = 'PLAYER' | 'TRUTH' | 'DECOY';
 export interface PlayerView {
   id: string;
   nickname: string;
-  /** Index into the client's avatar palette (0..MAX_PLAYERS-1), unique within the room. */
-  color: number;
+  /** Index into CHARACTERS (emoji, name, and avatar colour), unique within the room. */
+  character: number;
   connected: boolean;
   isVip: boolean;
   score: number;

@@ -5,7 +5,7 @@ import { soundCues } from './host-sounds';
 const player = (id: string) => ({
   id,
   nickname: id,
-  color: 0,
+  character: 0,
   connected: true,
   isVip: false,
   score: 0,
