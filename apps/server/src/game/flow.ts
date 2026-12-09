@@ -1,5 +1,4 @@
 import { minPlayersFor } from '@sahra/shared';
-import type { TriviaCard, TriviaPack } from './content.js';
 import { type GameError, type GameErrorCode, gameError } from './room.errors.js';
 import type {
   Actor,
@@ -91,12 +90,12 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
         packId: event.pack.id,
         packTitle: event.pack.title,
         packSource: event.pack.source,
-        deck: rng.shuffle(event.pack.prompts),
+        deck: unaskedFirst(event.pack.id, event.pack.prompts, draft.askedContent, rng),
         deckIndex: 0,
         triviaPackId: event.trivia.id,
         triviaTitle: event.trivia.title,
         triviaSource: event.trivia.source,
-        triviaDeck: unaskedFirst(event.trivia, draft.askedTrivia, rng),
+        triviaDeck: unaskedFirst(event.trivia.id, event.trivia.questions, draft.askedContent, rng),
         triviaIndex: 0,
         rounds,
         round: 0,
@@ -233,7 +232,7 @@ function roundPrompts(
     case 'PAIRS':
       return assignPairs(playerIds, step.rng).map((pair) => ({
         id: step.rng.id(),
-        text: drawPrompt(game),
+        text: drawPrompt(s, game),
         authorIds: pair,
         truth: null,
       }));
@@ -253,7 +252,7 @@ function roundPrompts(
         };
       });
     case 'FINAL':
-      return [{ id: step.rng.id(), text: drawPrompt(game), authorIds: playerIds, truth: null }];
+      return [{ id: step.rng.id(), text: drawPrompt(s, game), authorIds: playerIds, truth: null }];
   }
 }
 
@@ -468,39 +467,48 @@ export function everyConnectedDone(
   return waitingFor.filter((id) => connected.has(id)).every(isDone);
 }
 
-function drawPrompt(game: GameState): string {
+function drawPrompt(s: RoomState, game: GameState): string {
   const card = game.deck[game.deckIndex % game.deck.length]!;
   game.deckIndex++;
+  markAsked(s, game.packId, card.id);
   return card.text;
 }
 
 function drawTrivia(s: RoomState, game: GameState) {
   const card = game.triviaDeck[game.triviaIndex % game.triviaDeck.length]!;
   game.triviaIndex++;
-  const key = triviaKey(game.triviaPackId, card.id);
-  if (!s.askedTrivia.includes(key)) {
-    s.askedTrivia.push(key);
-    // A long night of replays shouldn't grow the room forever: forget the oldest.
-    if (s.askedTrivia.length > ASKED_TRIVIA_LIMIT) s.askedTrivia.shift();
-  }
+  markAsked(s, game.triviaPackId, card.id);
   return card;
 }
 
-const ASKED_TRIVIA_LIMIT = 200;
+/** A long night of replays shouldn't grow the room forever: past this, forget the oldest. */
+const ASKED_LIMIT = 400;
 
-/** Question ids are only unique within their pack (q01, q02…), so the key carries both. */
-export const triviaKey = (packId: string, questionId: string) => `${packId}/${questionId}`;
+function markAsked(s: RoomState, packId: string, itemId: string): void {
+  const key = contentKey(packId, itemId);
+  if (s.askedContent.includes(key)) return;
+  s.askedContent.push(key);
+  if (s.askedContent.length > ASKED_LIMIT) s.askedContent.shift();
+}
+
+/** Ids are only unique within their pack (q01, s01…), so the key carries both. */
+export const contentKey = (packId: string, itemId: string) => `${packId}/${itemId}`;
 
 /**
- * The pack's questions shuffled, the ones this room hasn't been asked yet first:
- * "play again" on the same pack asks new questions before repeating any.
+ * The pack's items shuffled, the ones this room hasn't seen yet first:
+ * "play again" on the same pack asks new prompts and questions before repeating any.
  */
-function unaskedFirst(pack: TriviaPack, asked: readonly string[], rng: Rng): TriviaCard[] {
+function unaskedFirst<T extends { id: string }>(
+  packId: string,
+  items: readonly T[],
+  asked: readonly string[],
+  rng: Rng,
+): T[] {
   const seen = new Set(asked);
-  const isAsked = (q: TriviaCard) => seen.has(triviaKey(pack.id, q.id));
+  const isAsked = (item: T) => seen.has(contentKey(packId, item.id));
   return [
-    ...rng.shuffle(pack.questions.filter((q) => !isAsked(q))),
-    ...rng.shuffle(pack.questions.filter(isAsked)),
+    ...rng.shuffle(items.filter((item) => !isAsked(item))),
+    ...rng.shuffle(items.filter(isAsked)),
   ];
 }
 

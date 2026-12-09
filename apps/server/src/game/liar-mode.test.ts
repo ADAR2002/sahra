@@ -2,7 +2,7 @@ import type { GameMode } from '@sahra/shared';
 import { describe, expect, it } from 'vitest';
 import { startEvent, TEST_PACK, TEST_TRIVIA } from '../../test/game-fixtures.js';
 import type { PartyFacts } from './commentary.js';
-import { triviaKey } from './flow.js';
+import { contentKey } from './flow.js';
 import { createRoom, reduce, type ReduceResult } from './room.reducer.js';
 import type { RoomEffect, RoomEvent, RoomState } from './room.state.js';
 import { toRoomView } from './room.view.js';
@@ -189,10 +189,21 @@ describe('no repeated questions on "play again"', () => {
     send(w, { type: 'MODE_SELECTED', actor: HOST, mode: 'LIAR' });
     const liar = playGame(w); // 7 of the 8 left
     expect([...liar].filter((q) => party.has(q))).toEqual([]);
-    expect(w.state.askedTrivia).toContain(triviaKey(TEST_TRIVIA.id, 'q0'));
+    expect(w.state.askedContent).toContain(contentKey(TEST_TRIVIA.id, 'q0'));
+  });
+
+  it('the party game’s prompts don’t repeat either', () => {
+    const w = lobby(['a', 'b', 'c'], 'PARTY');
+    const prompts = (asked: Set<string>) => [...asked].filter((q) => q.startsWith('prompt'));
+    const first = prompts(playGame(w)); // 3 pairs + 1 final, of the pack's 20
+    const second = prompts(playGame(w));
+    expect(first).toHaveLength(4);
+    expect(second).toHaveLength(4);
+    expect(second.filter((q) => first.includes(q))).toEqual([]);
+    expect(w.state.askedContent).toHaveLength(8 + 4); // 8 prompts + 2×2 trivia
   });
 
   it('keys questions by pack too: q01 of another pack is a different question', () => {
-    expect(triviaKey('pack-a', 'q01')).not.toBe(triviaKey('pack-b', 'q01'));
+    expect(contentKey('pack-a', 'q01')).not.toBe(contentKey('pack-b', 'q01'));
   });
 });

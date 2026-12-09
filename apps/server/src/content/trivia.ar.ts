@@ -1,4 +1,5 @@
 import type { TriviaCard, TriviaPack } from '../game/content.js';
+import { MORE_CARDS } from './trivia.more.ar.js';
 
 /**
  * "مين الكذّاب" questions until (and whenever) the AI has none ready.
@@ -200,5 +201,9 @@ export const SYRIAN_TRIVIA_PACK: TriviaPack = {
   id: 'syrian-trivia-v1',
   title: 'مين الكذّاب: الحزمة الأساسية',
   source: 'static',
-  questions: CARDS.map((card, i) => ({ id: `t${String(i + 1).padStart(2, '0')}`, ...card })),
+  // The originals keep t01…t30; the Phase 9 cards follow as t31….
+  questions: [...CARDS, ...MORE_CARDS].map((card, i) => ({
+    id: `t${String(i + 1).padStart(2, '0')}`,
+    ...card,
+  })),
 };

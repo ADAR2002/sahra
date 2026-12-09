@@ -1,4 +1,6 @@
+import { type ThemeChoice, THEMES, type ThemeId } from '@sahra/shared';
 import type { PromptPack } from '../game/content.js';
+import { FAMILY, KITCHEN, MIXED_MORE, SCHOOL, WORK } from './prompts.themes.ar.js';
 
 /**
  * Round 1 content until the AI generates packs (Phase 3).
@@ -54,13 +56,50 @@ const SITUATIONS = [
   'اسم محل بوظة جديد بالحارة: ___',
 ];
 
+/** The original pack, now the built-in «منوّع» one (ids s01… stay stable). */
 export const SYRIAN_STARTER_PACK: PromptPack = {
   id: 'syrian-starter-v1',
   title: 'كمّل المثل: الحزمة الشامية',
   theme: 'mixed',
   source: 'static',
-  prompts: [...PROVERBS, ...SITUATIONS].map((text, i) => ({
+  prompts: [...PROVERBS, ...SITUATIONS, ...MIXED_MORE].map((text, i) => ({
     id: `s${String(i + 1).padStart(2, '0')}`,
     text,
   })),
+};
+
+function builtin(theme: ThemeId, texts: readonly string[]): PromptPack {
+  const { title, emoji } = THEMES.find((t) => t.id === theme)!;
+  return {
+    id: `builtin-${theme}-v1`,
+    title: `${emoji} ${title}`,
+    theme,
+    source: 'static',
+    prompts: texts.map((text, i) => ({ id: `${theme}-${String(i + 1).padStart(2, '0')}`, text })),
+  };
+}
+
+/**
+ * The built-in pack for the lobby's theme. For 'random', a theme this room
+ * hasn't played yet when there is one. `roll(n)` picks 0…n-1.
+ */
+export function builtinPackFor(
+  choice: ThemeChoice,
+  usedPackIds: readonly string[],
+  roll: (n: number) => number,
+): PromptPack {
+  if (choice !== 'random') return BUILTIN_PACKS[choice];
+  const all = Object.values(BUILTIN_PACKS);
+  const fresh = all.filter((p) => !usedPackIds.includes(p.id));
+  const from = fresh.length > 0 ? fresh : all;
+  return from[roll(from.length)]!;
+}
+
+/** One built-in pack per theme: the game needs no AI to honour the lobby's theme. */
+export const BUILTIN_PACKS: Record<ThemeId, PromptPack> = {
+  family: builtin('family', FAMILY),
+  school: builtin('school', SCHOOL),
+  kitchen: builtin('kitchen', KITCHEN),
+  work: builtin('work', WORK),
+  mixed: SYRIAN_STARTER_PACK,
 };

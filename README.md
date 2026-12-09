@@ -113,17 +113,31 @@ socket intent → zod validation → per-room queue → load (Redis) → reduce 
   reveal. Each player's prompts and ballot come in `me:state`, sent only to their socket.
 - Rooms carry a `schema` number. A room saved by an older, incompatible server counts as expired.
 
+## Playing for free: the built-in content
+
+The game needs no AI and no money: `LLM_PROVIDER=off` is the default everywhere. Then it plays
+the content written into the code:
+
+- **«سهرة الضحك»:** one built-in pack per lobby theme (`src/content/prompts.ar.ts` and
+  `prompts.themes.ar.ts`), 25 to 65 prompts each, so the theme picked in the lobby counts.
+  "Random" picks a theme the room hasn't played yet.
+- **«مين الكذّاب؟»:** 80 trivia questions (`trivia.ar.ts`, plus `trivia.more.ar.ts`: 50 written
+  in Phase 9 that still need a human fact-check).
+- **No repeats:** a room remembers every prompt and question it played (`askedContent`, keyed
+  `packId/itemId`) and deals the unplayed ones first, in both games.
+- The AI host «الحكواتي» says ready-made lines.
+
 ## AI prompt packs
 
 ```
 gen:packs / background top-up → writer (Claude) → clean → blocklist + reviewer (Claude) → Redis
-game start → read a ready pack this room hasn't played (instant) → else the static pack
+game start → read a ready pack this room hasn't played (instant) → else the built-in pack
 ```
 
 - **Players never wait for a model.** Packs are written ahead of time: by `pnpm gen:packs`, when
   the host picks a theme in the lobby, or in the background when a theme runs low. Starting a
-  game only reads Redis. If no AI pack is ready, or anything fails, the static pack is used.
-- **Providers** (`LLM_PROVIDER`): `off` (default, static pack only, free), `mock` (a deterministic
+  game only reads Redis. If no AI pack is ready, or anything fails, the built-in pack for the theme is used.
+- **Providers** (`LLM_PROVIDER`): `off` (default, built-in packs only, free), `mock` (a deterministic
   fake: offline, free, used by tests), `anthropic` (Claude, `LLM_MODEL`, default
   `claude-opus-5-5`). The rest of the server only sees the `LlmProvider` interface.
 - **Credentials** for `anthropic`: run `ant auth login` once (browser sign-in, no key to manage),
@@ -201,8 +215,8 @@ rules and points (see above); only the list of rounds changes (`roundsFor(mode)`
 - **Time to write** grows with the questions: 15s plus 15s per question (`liarAnsweringBaseMs`,
   `liarAnsweringPerQuestionMs`).
 - **No repeats on "play again".** The room remembers which questions it has asked
-  (`askedTrivia`, keyed `packId/questionId`, in both answer games). A new game deals the unasked
-  questions first, so even the built-in pack of 30 lasts four games before a question comes back.
+  (`askedContent`, see above). A new game deals the unasked questions first, so the 80 built-in
+  questions last eleven games before one comes back.
 - No prompt pack is played, so the theme picker is hidden and the screen names the trivia pack.
 
 ## «مافيا الحارة» (the second mode)

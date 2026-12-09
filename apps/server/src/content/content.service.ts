@@ -7,7 +7,7 @@ import type { Env } from '../config/env.js';
 import type { PromptPack, TriviaPack } from '../game/content.js';
 import { PackGenerator } from './pack-generator.js';
 import { PackStore } from './pack-store.js';
-import { SYRIAN_STARTER_PACK } from './prompts.ar.js';
+import { builtinPackFor } from './prompts.ar.js';
 import { TriviaGenerator } from './trivia-generator.js';
 import { SYRIAN_TRIVIA_PACK } from './trivia.ar.js';
 
@@ -46,7 +46,8 @@ export class ContentService implements BeforeApplicationShutdown {
 
   /** Picks a pack this room hasn't played yet. Never throws, never waits on a model. */
   async packForGame(choice: ThemeChoice, usedPackIds: readonly string[]): Promise<PromptPack> {
-    if (!this.llm.enabled) return SYRIAN_STARTER_PACK;
+    const builtin = () => builtinPackFor(choice, usedPackIds, randomInt);
+    if (!this.llm.enabled) return builtin();
     // 'random': try themes in random order, so a theme with packs ready wins.
     const order = choice === 'random' ? shuffled(THEME_IDS) : [choice];
     try {
@@ -63,7 +64,7 @@ export class ContentService implements BeforeApplicationShutdown {
     } catch (err) {
       this.logger.warn(`could not read packs, using the static pack: ${(err as Error).message}`);
     }
-    return SYRIAN_STARTER_PACK;
+    return builtin();
   }
 
   /** Questions for the "مين الكذّاب" round, same rules as packForGame. */

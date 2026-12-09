@@ -20,9 +20,10 @@ import type { Timings } from './timings.js';
  * (2 = Phase 2: deadline, game, scores. 3 = Phase 3: theme, usedPackIds.
  *  4 = Phase 4: LIAR round, trivia deck, answers with several authors.
  *  5 = Mafia: mode, mafia.
- *  6 = «مين الكذّاب؟» mode: the game's rounds, trivia title, askedTrivia.)
+ *  6 = «مين الكذّاب؟» mode: the game's rounds, trivia title, askedTrivia.
+ *  7 = askedTrivia → askedContent (prompts too).)
  */
-export const ROOM_SCHEMA = 6;
+export const ROOM_SCHEMA = 7;
 
 /**
  * Server-side truth about a room. This is what lives in Redis.
@@ -51,10 +52,10 @@ export interface RoomState {
   /** Packs this room already played, so "play again" gets fresh prompts. */
   usedPackIds: string[];
   /**
-   * Trivia questions this room has already asked ("packId/questionId"), so
-   * "play again" asks new ones first, even when it falls back to the same pack.
+   * Prompts and trivia questions this room has already played ("packId/itemId"),
+   * so "play again" deals new ones first, even from the same pack.
    */
-  askedTrivia: string[];
+  askedContent: string[];
   createdAt: number;
   updatedAt: number;
   version: number;

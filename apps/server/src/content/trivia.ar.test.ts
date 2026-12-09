@@ -9,7 +9,8 @@ describe('Syrian trivia pack', () => {
 
   it('has plenty of questions for many games before any repeats', () => {
     expect(questions.length).toBeGreaterThanOrEqual(10 * triviaQuestionsIn(PARTY_ROUNDS));
-    expect(questions.length).toBeGreaterThanOrEqual(4 * triviaQuestionsIn(LIAR_ROUNDS));
+    // 80 questions: eleven «مين الكذّاب؟» games before one repeats.
+    expect(questions.length).toBeGreaterThanOrEqual(11 * triviaQuestionsIn(LIAR_ROUNDS));
   });
 
   it('every question has exactly one blank, a unique id and unique text', () => {

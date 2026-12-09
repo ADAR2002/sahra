@@ -41,7 +41,7 @@ export function createRoom(input: CreateRoomInput, ctx: RoomContext): RoomState 
     mafia: null,
     theme: 'random',
     usedPackIds: [],
-    askedTrivia: [],
+    askedContent: [],
     createdAt: ctx.now,
     updatedAt: ctx.now,
     version: 1,
