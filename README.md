@@ -3,8 +3,9 @@
 An Arabic (Syrian dialect), AI-powered party game for gatherings. One shared screen shows the game;
 everyone plays from their phone's browser. No installs, no accounts.
 
-> Status: **Phase 7: «مافيا الحارة», a second game mode.** The lobby offers two games: the party
-> game below, or a social-deduction game with secret roles (see
+> Status: **Phase 8: «مين الكذّاب؟» as a game of its own.** The lobby offers three games: the
+> party game below, the trivia bluff game on its own (see
+> [«مين الكذّاب؟» mode](#مين-الكذّاب-mode)), or a social-deduction game with secret roles (see
 > [«مافيا الحارة»](#مافيا-الحارة-the-second-mode)). The party game: 3 rounds (a pair round ×1,
 > a trivia bluff round ×2, then a final where everyone answers ×3), voting, reveals, scores, a
 > winner, and "play again". The host picks a theme in the lobby; Claude writes and reviews themed
@@ -184,6 +185,25 @@ last reveal of a round → reducer emits COMMENTARY(facts) → gateway → Comme
   ready-made line (`src/commentary/fallback-lines.ts`).
 - **Model:** `LLM_HOST_MODEL` (default `claude-haiku-5-5`, fast and cheap, thinking off). Costs are
   logged per room: `HGETALL sahra:usage:host:<CODE>`.
+
+## «مين الكذّاب؟» mode
+
+The bluff round from the party game, played for a whole evening. Same engine, same screens, same
+rules and points (see above); only the list of rounds changes (`roundsFor(mode)` in
+`src/game/rules.ts`): 3+ players, then
+
+| Round             | Questions | Points |
+| ----------------- | --------- | ------ |
+| 1                 | 3         | ×1     |
+| 2                 | 3         | ×2     |
+| 3 «السؤال الأخير» | 1         | ×3     |
+
+- **Time to write** grows with the questions: 15s plus 15s per question (`liarAnsweringBaseMs`,
+  `liarAnsweringPerQuestionMs`).
+- **No repeats on "play again".** The room remembers which questions it has asked
+  (`askedTrivia`, keyed `packId/questionId`, in both answer games). A new game deals the unasked
+  questions first, so even the built-in pack of 30 lasts four games before a question comes back.
+- No prompt pack is played, so the theme picker is hidden and the screen names the trivia pack.
 
 ## «مافيا الحارة» (the second mode)
 

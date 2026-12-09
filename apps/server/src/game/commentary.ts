@@ -1,6 +1,6 @@
 import type { DawnOutcome, MafiaRole, MafiaTeam, RoundKind } from '@sahra/shared';
 import type { MafiaState, MatchupState, RoomEffect, RoomState } from './room.state.js';
-import { roundConfig, ROUNDS } from './rules.js';
+import { roundConfig } from './rules.js';
 
 /**
  * What the AI host («الحكواتي») is told about the game: plain facts, already
@@ -96,7 +96,7 @@ function commentary(state: RoomState, moment: PartyFacts['moment']): RoomEffect 
 export function commentaryFacts(state: RoomState, moment: PartyFacts['moment']): PartyFacts {
   const game = state.game;
   if (!game) throw new Error('commentaryFacts needs a game');
-  const { kind, multiplier } = roundConfig(game.round);
+  const { kind, multiplier } = roundConfig(game);
   const nameOf = (id: string) => state.players.find((p) => p.id === id)?.nickname ?? '؟';
 
   const sorted = [...state.players].sort((a, b) => b.score - a.score);
@@ -138,7 +138,7 @@ export function commentaryFacts(state: RoomState, moment: PartyFacts['moment']):
   return {
     moment,
     round: game.round,
-    totalRounds: ROUNDS.length,
+    totalRounds: game.rounds.length,
     roundKind: kind,
     multiplier,
     standings,

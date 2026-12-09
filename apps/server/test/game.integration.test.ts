@@ -106,6 +106,34 @@ describe('a full game (integration)', () => {
     expect(lobby.players.map((p) => p.score)).toEqual([0, 0, 0, 0]);
   });
 
+  it('«مين الكذّاب؟» mode: 3 bots play three trivia rounds (3, 3, 1 questions) to GAME_OVER', async () => {
+    const { host, phones } = await setup(['سامي', 'لينا', 'رامي']);
+    const questionsPerRound = new Map<number, number>();
+    phones[0]!.phone.socket.on('me:state', (me: MeView) => {
+      const game = phones[0]!.phone.room?.game;
+      if (game && me.prompts.length > 0) questionsPerRound.set(game.round, me.prompts.length);
+    });
+    phones.forEach(({ phone }) => autoplay(phone));
+
+    // The VIP picks the mode; everyone's lobby follows.
+    expect((await phones[0]!.phone.send('room:mode', { mode: 'LIAR' })).ok).toBe(true);
+    await host.waitForRoom((r) => r.mode === 'LIAR');
+    expect((await host.send('game:start', {})).ok).toBe(true);
+    const final = await host.waitForRoom((r) => r.phase === 'GAME_OVER', 15_000);
+
+    const games = host.history.flatMap((r) => (r.game ? [r.game] : []));
+    expect(new Set(games.map((g) => g.roundKind))).toEqual(new Set(['LIAR']));
+    expect(new Set(games.map((g) => `${g.round}×${g.multiplier}/${g.roundCount}`))).toEqual(
+      new Set(['1×1/3', '2×2/3', '3×3/3']),
+    );
+    expect([...questionsPerRound.entries()].sort()).toEqual([
+      [1, 3],
+      [2, 3],
+      [3, 1],
+    ]);
+    expect(final.players.reduce((sum, p) => sum + p.score, 0)).toBeGreaterThan(0);
+  });
+
   it('keeps secrets: prompts go only to their two players, authors hidden until the reveal', async () => {
     const { host, phones } = await setup(['a', 'b', 'c', 'd']);
     await host.send('game:start', {});

@@ -5,6 +5,7 @@ import { selectMode } from '../lib/room-actions';
 
 export const MODES: { id: GameMode; emoji: string; title: string; hint: string }[] = [
   { id: 'PARTY', emoji: '😂', title: 'سهرة الضحك', hint: 'أسئلة وأجوبة هضامة، من 3 لاعبين' },
+  { id: 'LIAR', emoji: '🤥', title: 'مين الكذّاب؟', hint: 'معلومات غريبة وكذب بينصدّق، من 3 لاعبين' },
   { id: 'MAFIA', emoji: '🕵️', title: 'مافيا الحارة', hint: 'أدوار سرية ونقاش، من 5 لاعبين' },
 ];
 

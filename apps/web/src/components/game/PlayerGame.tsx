@@ -47,14 +47,19 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
   switch (room.phase) {
     case 'ROUND_INTRO':
       return (
-        <Message emoji={game.roundKind === 'LIAR' ? '🤥' : '🤔'} title={roundTitle(game)}>
-          {roundHint(game)}
+        <Message
+          emoji={game.roundKind === 'LIAR' ? '🤥' : '🤔'}
+          title={roundTitle(game, room.mode)}
+        >
+          {roundHint(game, room.mode)}
           {game.multiplier > 1 && <b className="block text-amber-300">النقاط ×{game.multiplier}</b>}
         </Message>
       );
 
     case 'ANSWERING': {
-      if (!me) return <Message emoji="⏳" title="لحظة…" />;
+      // Everyone gets at least one prompt in every round. None yet means the
+      // room snapshot beat our private one here: wait, don't say "all sent".
+      if (!me || me.prompts.length === 0) return <Message emoji="⏳" title="لحظة…" />;
       const index = me.prompts.findIndex((p) => p.answer === null);
       const prompt = me.prompts[index];
       if (!prompt) {

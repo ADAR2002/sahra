@@ -4,7 +4,6 @@ import {
   mafiaNightPayloadSchema,
   mafiaRoleCounts,
   mafiaVotePayloadSchema,
-  roomModePayloadSchema,
 } from './mafia.js';
 import { MAX_PLAYERS } from './room.js';
 
@@ -31,11 +30,6 @@ describe('mafiaRoleCounts', () => {
 
 describe('mafia payloads', () => {
   const id = '5f0c2a6e-8f9b-4a51-9d0e-2b7c1d3e4f50';
-
-  it('accepts the two modes only', () => {
-    expect(roomModePayloadSchema.safeParse({ mode: 'MAFIA' }).success).toBe(true);
-    expect(roomModePayloadSchema.safeParse({ mode: 'mafia' }).success).toBe(false);
-  });
 
   it('night picks a player; the vote may also pick nobody', () => {
     expect(mafiaNightPayloadSchema.safeParse({ targetId: id }).success).toBe(true);

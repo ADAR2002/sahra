@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { BLANK } from '../game/content.js';
 import { sameAnswer } from '../game/normalize.js';
-import { LIAR_QUESTIONS } from '../game/rules.js';
+import { LIAR_ROUNDS, PARTY_ROUNDS, triviaQuestionsIn } from '../game/rules.js';
 import { SYRIAN_TRIVIA_PACK } from './trivia.ar.js';
 
 describe('Syrian trivia pack', () => {
   const { questions } = SYRIAN_TRIVIA_PACK;
 
-  it('has plenty of questions for many games', () => {
-    expect(questions.length).toBeGreaterThanOrEqual(10 * LIAR_QUESTIONS);
+  it('has plenty of questions for many games before any repeats', () => {
+    expect(questions.length).toBeGreaterThanOrEqual(10 * triviaQuestionsIn(PARTY_ROUNDS));
+    expect(questions.length).toBeGreaterThanOrEqual(4 * triviaQuestionsIn(LIAR_ROUNDS));
   });
 
   it('every question has exactly one blank, a unique id and unique text', () => {

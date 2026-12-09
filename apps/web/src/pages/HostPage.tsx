@@ -1,10 +1,4 @@
-import {
-  MAFIA_MIN_PLAYERS,
-  MAX_PLAYERS,
-  MIN_PLAYERS,
-  type PlayerView,
-  type RoomView,
-} from '@sahra/shared';
+import { MAX_PLAYERS, minPlayersFor, type PlayerView, type RoomView } from '@sahra/shared';
 import { QRCodeSVG } from 'qrcode.react';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { ConnectionBadge } from '../components/ConnectionBadge';
@@ -70,7 +64,7 @@ export function HostPage() {
 function HostLobby({ room }: { room: RoomView }) {
   const [error, setError] = useState<string | null>(null);
   const connectedCount = room.players.filter((p) => p.connected).length;
-  const minPlayers = room.mode === 'MAFIA' ? MAFIA_MIN_PLAYERS : MIN_PLAYERS;
+  const minPlayers = minPlayersFor(room.mode);
   const canStart = connectedCount >= minPlayers;
 
   const onStart = async () => {

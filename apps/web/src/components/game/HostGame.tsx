@@ -29,9 +29,9 @@ export function HostGame({ room }: { room: RoomView }) {
     case 'ROUND_INTRO':
       return (
         <Stage>
-          <p className="text-3xl text-indigo-300">{roundEmoji(game)}</p>
-          <h1 className="text-8xl font-extrabold">{roundTitle(game)}</h1>
-          <p className="text-3xl text-indigo-200">{roundHint(game)}</p>
+          <p className="text-3xl text-indigo-300">{roundEmoji(game, room.mode)}</p>
+          <h1 className="text-8xl font-extrabold">{roundTitle(game, room.mode)}</h1>
+          <p className="text-3xl text-indigo-200">{roundHint(game, room.mode)}</p>
           {/* The prompt pack's name; the LIAR round plays trivia, not this pack. */}
           {game.roundKind !== 'LIAR' && <PackBadge pack={game.pack} />}
           {game.multiplier > 1 && (
@@ -86,7 +86,9 @@ export function HostGame({ room }: { room: RoomView }) {
     case 'ROUND_RESULTS':
       return (
         <Stage>
-          <h1 className="text-6xl font-extrabold">نتايج {roundTitle(game).replace('!', '')}</h1>
+          <h1 className="text-6xl font-extrabold">
+            نتايج {roundTitle(game, room.mode).replace('!', '')}
+          </h1>
           <HostCommentary moment="ROUND_END" round={game.round} />
           <Scoreboard room={room} animate />
         </Stage>

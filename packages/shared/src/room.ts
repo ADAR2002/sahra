@@ -1,5 +1,6 @@
 import type { PackSource, ThemeChoice } from './content.js';
-import type { GameMode, MafiaMeView, MafiaView } from './mafia.js';
+import type { MafiaMeView, MafiaView } from './mafia.js';
+import type { GameMode } from './modes.js';
 
 /** 20 letters: no vowels (avoids spelling words by accident) and no O/I/L (look like 0/1). */
 export const ROOM_CODE_ALPHABET = 'BCDFGHJKMNPQRSTVWXYZ';
@@ -11,10 +12,9 @@ export const NICKNAME_MAX_LENGTH = 12;
 
 /** Max answer length in characters (code points, so emoji count as one). */
 export const ANSWER_MAX_LENGTH = 60;
-export const ROUND_COUNT = 3;
 
 /**
- * Party («سهرة الضحك»):
+ * Party («سهرة الضحك») and «مين الكذّاب؟» (same phases, different rounds):
  *   LOBBY → ROUND_INTRO → ANSWERING → (VOTING → MATCHUP_REVEAL)×N → ROUND_RESULTS
  *         → next ROUND_INTRO … → GAME_OVER → (play again) LOBBY
  * Mafia («مافيا الحارة»):

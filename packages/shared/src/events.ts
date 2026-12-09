@@ -1,7 +1,8 @@
 import type { Ack } from './ack.js';
 import type { CommentaryLine } from './commentary.js';
 import type { RoomThemePayload } from './content.js';
-import type { MafiaNightPayload, MafiaVotePayload, RoomModePayload } from './mafia.js';
+import type { MafiaNightPayload, MafiaVotePayload } from './mafia.js';
+import type { RoomModePayload } from './modes.js';
 import type { MeView, RoomView, SessionEndReason } from './room.js';
 import type {
   AnswerSubmitPayload,

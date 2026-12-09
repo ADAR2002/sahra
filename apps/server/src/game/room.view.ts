@@ -1,7 +1,7 @@
 import type { GameView, MatchupView, MeView, RoomView } from '@sahra/shared';
 import { toMafiaMeView, toMafiaView } from './mafia.view.js';
 import type { GameState, MatchupState, RoomState } from './room.state.js';
-import { roundConfig, ROUNDS } from './rules.js';
+import { roundConfig } from './rules.js';
 
 /**
  * The ONLY way room state leaves the server. Whitelists fields instead of
@@ -34,15 +34,18 @@ export function toRoomView(state: RoomState, now: number): RoomView {
 }
 
 function toGameView(state: RoomState, game: GameState): GameView {
-  const config = roundConfig(game.round);
+  const config = roundConfig(game);
   const onMatchup = state.phase === 'VOTING' || state.phase === 'MATCHUP_REVEAL';
   const matchup = onMatchup ? game.matchups[game.matchupIndex] : undefined;
   const showRoundPoints = state.phase === 'ROUND_RESULTS' || state.phase === 'GAME_OVER';
 
   return {
-    pack: { title: game.packTitle, source: game.packSource },
+    // A game of trivia only plays no prompt pack: show where its questions come from.
+    pack: game.rounds.every((r) => r.kind === 'LIAR')
+      ? { title: game.triviaTitle, source: game.triviaSource }
+      : { title: game.packTitle, source: game.packSource },
     round: game.round,
-    roundCount: ROUNDS.length,
+    roundCount: game.rounds.length,
     roundKind: config.kind,
     multiplier: config.multiplier,
     answeredPlayerIds: state.players

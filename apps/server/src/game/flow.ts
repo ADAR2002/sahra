@@ -1,4 +1,5 @@
-import { MIN_PLAYERS, type RoundKind } from '@sahra/shared';
+import { minPlayersFor } from '@sahra/shared';
+import type { TriviaCard, TriviaPack } from './content.js';
 import { type GameError, type GameErrorCode, gameError } from './room.errors.js';
 import type {
   Actor,
@@ -13,7 +14,7 @@ import type {
 import { assignPairs } from './assign.js';
 import { answerKey, sameAnswer } from './normalize.js';
 import { Rng } from './random.js';
-import { LIAR_QUESTIONS, roundConfig, ROUNDS } from './rules.js';
+import { type RoundConfig, roundConfig, roundsFor } from './rules.js';
 import { scoreLiar, scoreMatchup } from './scoring.js';
 import { DEFAULT_TIMINGS, type Timings } from './timings.js';
 
@@ -58,22 +59,32 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
         return fail('NOT_ALLOWED', 'Only the host or VIP can start');
       }
       if (draft.phase !== 'LOBBY') return fail('GAME_ALREADY_STARTED', 'Game already started');
-      if (draft.mode !== 'PARTY') return fail('NOT_ALLOWED', 'This room plays Mafia');
-      if (draft.players.filter(isConnected).length < MIN_PLAYERS) {
-        return fail('NOT_ENOUGH_PLAYERS', `Need at least ${MIN_PLAYERS} connected players`);
+      const mode = draft.mode;
+      if (mode === 'MAFIA') return fail('NOT_ALLOWED', 'This room plays Mafia');
+      const minPlayers = minPlayersFor(mode);
+      if (draft.players.filter(isConnected).length < minPlayers) {
+        return fail('NOT_ENOUGH_PLAYERS', `Need at least ${minPlayers} connected players`);
       }
-      if (event.pack.prompts.length === 0) return fail('NOT_ALLOWED', 'Prompt pack is empty');
+      const rounds = [...roundsFor(mode)];
+      const usesPrompts = rounds.some((r) => r.kind !== 'LIAR');
+      const usesTrivia = rounds.some((r) => r.kind === 'LIAR');
+      if (usesPrompts && event.pack.prompts.length === 0) {
+        return fail('NOT_ALLOWED', 'Prompt pack is empty');
+      }
       if (
-        event.trivia.questions.length === 0 ||
-        event.trivia.questions.some((q) => q.decoys.length === 0)
+        usesTrivia &&
+        (event.trivia.questions.length === 0 ||
+          event.trivia.questions.some((q) => q.decoys.length === 0))
       ) {
         return fail('NOT_ALLOWED', 'Trivia pack is empty or a question has no fakes');
       }
 
       const rng = new Rng(event.seed);
       for (const p of draft.players) p.score = 0;
-      for (const id of [event.pack.id, event.trivia.id]) {
-        if (!draft.usedPackIds.includes(id)) draft.usedPackIds.push(id);
+      // Only what this game actually plays counts as used.
+      const played = [usesPrompts && event.pack.id, usesTrivia && event.trivia.id];
+      for (const id of played) {
+        if (id && !draft.usedPackIds.includes(id)) draft.usedPackIds.push(id);
       }
       draft.game = {
         rngState: 0,
@@ -83,8 +94,11 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
         deck: rng.shuffle(event.pack.prompts),
         deckIndex: 0,
         triviaPackId: event.trivia.id,
-        triviaDeck: rng.shuffle(event.trivia.questions),
+        triviaTitle: event.trivia.title,
+        triviaSource: event.trivia.source,
+        triviaDeck: unaskedFirst(event.trivia, draft.askedTrivia, rng),
         triviaIndex: 0,
+        rounds,
         round: 0,
         prompts: [],
         submissions: [],
@@ -196,25 +210,26 @@ export function settleAfterConnectionChange(draft: RoomState, ctx: RoomContext):
 // ── steps ──────────────────────────────────────────────────────────────────
 
 function startRound(s: RoomState, game: GameState, round: number, step: Step): void {
-  const config = roundConfig(round);
+  const config = roundConfig(game, round);
   const playerIds = s.players.map((p) => p.id);
   game.round = round;
   game.submissions = [];
   game.matchups = [];
   game.matchupIndex = 0;
   game.roundPoints = Object.fromEntries(playerIds.map((id) => [id, 0]));
-  game.prompts = roundPrompts(config.kind, game, playerIds, step);
+  game.prompts = roundPrompts(s, config, game, playerIds, step);
   s.phase = 'ROUND_INTRO';
   s.deadline = step.now + step.t.roundIntroMs;
 }
 
 function roundPrompts(
-  kind: RoundKind,
+  s: RoomState,
+  config: RoundConfig,
   game: GameState,
   playerIds: string[],
   step: Step,
 ): RoundPrompt[] {
-  switch (kind) {
+  switch (config.kind) {
     case 'PAIRS':
       return assignPairs(playerIds, step.rng).map((pair) => ({
         id: step.rng.id(),
@@ -224,8 +239,8 @@ function roundPrompts(
       }));
     case 'LIAR':
       // Everyone writes a fake for every question.
-      return Array.from({ length: LIAR_QUESTIONS }, () => {
-        const card = drawTrivia(game);
+      return Array.from({ length: config.questions ?? 1 }, () => {
+        const card = drawTrivia(s, game);
         return {
           id: step.rng.id(),
           text: card.question,
@@ -243,14 +258,14 @@ function roundPrompts(
 }
 
 function beginAnswering(s: RoomState, game: GameState, step: Step): void {
-  const { kind } = roundConfig(game.round);
+  const { kind } = roundConfig(game);
   s.phase = 'ANSWERING';
   s.deadline =
     step.now +
     (kind === 'FINAL'
       ? step.t.finalAnsweringMs
       : kind === 'LIAR'
-        ? step.t.liarAnsweringMs
+        ? step.t.liarAnsweringBaseMs + step.t.liarAnsweringPerQuestionMs * game.prompts.length
         : step.t.answeringMs);
 }
 
@@ -272,7 +287,7 @@ function maybeFinishAnswering(s: RoomState, game: GameState, step: Step): void {
 
 /** Turns prompts + submissions into matchups to vote on. */
 function endAnswering(s: RoomState, game: GameState, step: Step): void {
-  const { kind } = roundConfig(game.round);
+  const { kind } = roundConfig(game);
   const playerIds = s.players.map((p) => p.id);
 
   game.matchups = game.prompts.flatMap((prompt): MatchupState[] => {
@@ -366,7 +381,7 @@ function maybeFinishVoting(s: RoomState, game: GameState, step: Step): void {
 
 function reveal(s: RoomState, game: GameState, step: Step): void {
   const matchup = currentMatchup(game);
-  const { kind, multiplier } = roundConfig(game.round);
+  const { kind, multiplier } = roundConfig(game);
   const playerPoints: Record<string, number> = {};
 
   if (kind === 'LIAR') {
@@ -413,7 +428,7 @@ function toRoundResults(s: RoomState, step: Step): void {
 }
 
 function nextRound(s: RoomState, game: GameState, step: Step): void {
-  if (game.round < ROUNDS.length) {
+  if (game.round < game.rounds.length) {
     startRound(s, game, game.round + 1, step);
   } else {
     s.phase = 'GAME_OVER';
@@ -459,10 +474,34 @@ function drawPrompt(game: GameState): string {
   return card.text;
 }
 
-function drawTrivia(game: GameState) {
+function drawTrivia(s: RoomState, game: GameState) {
   const card = game.triviaDeck[game.triviaIndex % game.triviaDeck.length]!;
   game.triviaIndex++;
+  const key = triviaKey(game.triviaPackId, card.id);
+  if (!s.askedTrivia.includes(key)) {
+    s.askedTrivia.push(key);
+    // A long night of replays shouldn't grow the room forever: forget the oldest.
+    if (s.askedTrivia.length > ASKED_TRIVIA_LIMIT) s.askedTrivia.shift();
+  }
   return card;
+}
+
+const ASKED_TRIVIA_LIMIT = 200;
+
+/** Question ids are only unique within their pack (q01, q02…), so the key carries both. */
+export const triviaKey = (packId: string, questionId: string) => `${packId}/${questionId}`;
+
+/**
+ * The pack's questions shuffled, the ones this room hasn't been asked yet first:
+ * "play again" on the same pack asks new questions before repeating any.
+ */
+function unaskedFirst(pack: TriviaPack, asked: readonly string[], rng: Rng): TriviaCard[] {
+  const seen = new Set(asked);
+  const isAsked = (q: TriviaCard) => seen.has(triviaKey(pack.id, q.id));
+  return [
+    ...rng.shuffle(pack.questions.filter((q) => !isAsked(q))),
+    ...rng.shuffle(pack.questions.filter(isAsked)),
+  ];
 }
 
 function currentMatchup(game: GameState): MatchupState {

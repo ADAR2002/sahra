@@ -330,7 +330,7 @@ describe('round 2: مين الكذّاب (LIAR)', () => {
       expect(p.truth?.answer).toMatch(/^truth /);
     }
     tick(w);
-    expect(w.state.deadline).toBe(w.now + T.liarAnsweringMs);
+    expect(w.state.deadline).toBe(w.now + T.liarAnsweringBaseMs + 2 * T.liarAnsweringPerQuestionMs);
     // The phone gets the question, never the answer.
     expect(JSON.stringify(toMeView(w.state, 'a'))).not.toMatch(/truth|decoy/);
   });

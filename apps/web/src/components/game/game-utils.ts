@@ -1,4 +1,11 @@
-import type { AnswerKind, GameView, MatchupView, PlayerView, RoomView } from '@sahra/shared';
+import type {
+  AnswerKind,
+  GameMode,
+  GameView,
+  MatchupView,
+  PlayerView,
+  RoomView,
+} from '@sahra/shared';
 
 export const playerById = (room: RoomView, id: string): PlayerView | undefined =>
   room.players.find((p) => p.id === id);
@@ -12,7 +19,15 @@ export function ranked(players: PlayerView[]): { player: PlayerView; rank: numbe
   }));
 }
 
-export function roundTitle(game: GameView): string {
+const LIAR_HINT = 'معلومة غريبة بس حقيقية: اكتبوا جواب كذّاب بينصدّق، وبعدين دوّروا عالجواب الصح';
+
+const isLastRound = (game: GameView) => game.round === game.roundCount;
+
+/** In «مين الكذّاب؟» mode every round is LIAR: rounds go by number, and the last one is special. */
+export function roundTitle(game: GameView, mode: GameMode): string {
+  if (mode === 'LIAR') {
+    return isLastRound(game) ? 'السؤال الأخير!' : `الجولة ${game.round} من ${game.roundCount}`;
+  }
   switch (game.roundKind) {
     case 'FINAL':
       return 'الجولة الأخيرة!';
@@ -23,18 +38,25 @@ export function roundTitle(game: GameView): string {
   }
 }
 
-export function roundHint(game: GameView): string {
+export function roundHint(game: GameView, mode: GameMode): string {
+  if (mode === 'LIAR') {
+    if (game.round === 1) return LIAR_HINT;
+    return isLastRound(game)
+      ? `سؤال واحد بس، والنقاط ×${game.multiplier}!`
+      : `نفس اللعبة، بس النقاط صارت ×${game.multiplier}`;
+  }
   switch (game.roundKind) {
     case 'FINAL':
       return 'كلكن بتجاوبوا عنفس السؤال، وكلكن بتصوّتوا';
     case 'LIAR':
-      return 'معلومة غريبة بس حقيقية: اكتبوا جواب كذّاب بينصدّق، وبعدين دوّروا عالجواب الصح';
+      return LIAR_HINT;
     case 'PAIRS':
       return 'كل سؤال إلو لاعبين اتنين، والباقيين بيصوّتوا عالأهضم';
   }
 }
 
-export function roundEmoji(game: GameView): string {
+export function roundEmoji(game: GameView, mode: GameMode): string {
+  if (mode === 'LIAR') return isLastRound(game) ? '🔥' : '🤥';
   return game.roundKind === 'FINAL' ? '🔥' : game.roundKind === 'LIAR' ? '🤥' : '🎬';
 }
 

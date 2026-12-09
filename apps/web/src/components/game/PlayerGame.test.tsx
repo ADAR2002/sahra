@@ -105,6 +105,12 @@ describe('PlayerGame: answering', () => {
     expect(screen.getByLabelText('جوابك')).toHaveValue('شي مو لطيف');
   });
 
+  it('waits for its prompts instead of saying "all sent" when the room update arrives first', () => {
+    render(<PlayerGame room={room({})} me={me({ prompts: [] })} meId="a" />);
+    expect(screen.getByText('لحظة…')).toBeInTheDocument();
+    expect(screen.queryByText(/بعتت كل أجوبتك/)).not.toBeInTheDocument();
+  });
+
   it("won't send an empty answer", () => {
     render(<PlayerGame room={room({})} me={me({ prompts })} meId="a" />);
     fireEvent.click(screen.getByRole('button', { name: /ابعت/ }));

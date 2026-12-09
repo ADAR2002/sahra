@@ -19,6 +19,24 @@ const ROUNDS = [
   },
 ] as const;
 
+const LIAR_STEPS = [
+  {
+    emoji: '✍️',
+    title: 'اكتب كذبة',
+    text: 'بيطلع سؤال عن معلومة غريبة بس حقيقية، والجواب مخبّى. اكتب جواب كذّاب بينصدّق.',
+  },
+  {
+    emoji: '🔍',
+    title: 'دوّر عالصح',
+    text: 'كذباتكن وكذبة منّا والجواب الصح بيطلعوا سوا. اختار اللي بتفكّره صح!',
+  },
+  {
+    emoji: '🏆',
+    title: 'النقاط',
+    text: 'الجواب الصح بيجيبلك نقاط، وكل واحد بينخدع بكذبتك كمان. الجولات ×1 و×2، والسؤال الأخير ×3!',
+  },
+] as const;
+
 const MAFIA_STEPS = [
   {
     emoji: '🤫',
@@ -37,7 +55,12 @@ const MAFIA_STEPS = [
   },
 ] as const;
 
-const stepsFor = (mode: GameMode) => (mode === 'MAFIA' ? MAFIA_STEPS : ROUNDS);
+const STEPS: Record<GameMode, readonly { emoji: string; title: string; text: string }[]> = {
+  PARTY: ROUNDS,
+  LIAR: LIAR_STEPS,
+  MAFIA: MAFIA_STEPS,
+};
+const stepsFor = (mode: GameMode) => STEPS[mode];
 
 /** Host lobby: three cards in a row. */
 export function HowToPlayCards({ mode = 'PARTY' }: { mode?: GameMode }) {

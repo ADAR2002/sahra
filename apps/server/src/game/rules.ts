@@ -1,20 +1,37 @@
-import { ROUND_COUNT, type RoundKind } from '@sahra/shared';
+import type { GameMode, RoundKind } from '@sahra/shared';
 
 export interface RoundConfig {
   kind: RoundKind;
   multiplier: number;
+  /** LIAR rounds: how many trivia questions the round asks. */
+  questions?: number;
 }
 
-/** Pairs ("كمّل المثل"), then "مين الكذّاب", then a final where everyone answers the same prompt. */
-export const ROUNDS: readonly RoundConfig[] = [
+/** The modes played in rounds of prompts and votes (Mafia has its own engine). */
+export type RoundsMode = Exclude<GameMode, 'MAFIA'>;
+
+/** «سهرة الضحك»: pairs ("كمّل المثل"), then «مين الكذّاب؟», then a final everyone answers. */
+export const PARTY_ROUNDS: readonly RoundConfig[] = [
   { kind: 'PAIRS', multiplier: 1 },
-  { kind: 'LIAR', multiplier: 2 },
+  { kind: 'LIAR', multiplier: 2, questions: 2 },
   { kind: 'FINAL', multiplier: 3 },
 ];
 
-/** How many questions a LIAR round asks. */
-export const LIAR_QUESTIONS = 2;
-if (ROUNDS.length !== ROUND_COUNT) throw new Error('ROUNDS and ROUND_COUNT disagree');
+/** «مين الكذّاب؟» on its own: two rounds of three questions, then one last question worth ×3. */
+export const LIAR_ROUNDS: readonly RoundConfig[] = [
+  { kind: 'LIAR', multiplier: 1, questions: 3 },
+  { kind: 'LIAR', multiplier: 2, questions: 3 },
+  { kind: 'LIAR', multiplier: 3, questions: 1 },
+];
+
+export function roundsFor(mode: RoundsMode): readonly RoundConfig[] {
+  return mode === 'LIAR' ? LIAR_ROUNDS : PARTY_ROUNDS;
+}
+
+/** How many trivia questions a whole game of these rounds asks. */
+export function triviaQuestionsIn(rounds: readonly RoundConfig[]): number {
+  return rounds.reduce((sum, r) => sum + (r.kind === 'LIAR' ? (r.questions ?? 0) : 0), 0);
+}
 
 /** All multiplied by the round's multiplier. */
 export const POINTS = {
@@ -34,8 +51,12 @@ export const LIAR_POINTS = {
   FOOLED: 100,
 } as const;
 
-export function roundConfig(round: number): RoundConfig {
-  const config = ROUNDS[round - 1];
+/** One of the game's rounds (1-based; the current one by default). */
+export function roundConfig(
+  game: { rounds: readonly RoundConfig[]; round: number },
+  round = game.round,
+): RoundConfig {
+  const config = game.rounds[round - 1];
   if (!config) throw new Error(`No round ${round}`);
   return config;
 }

@@ -129,7 +129,8 @@ describe('CommentaryService', () => {
     const { lines, speak } = setup(false);
     const final = await speak();
     expect(final).toMatchObject({ source: 'fallback', done: true });
-    expect(final.text).toContain('سامي');
+    // The line is picked at random: some name the leader, one cheers on the last player.
+    expect(final.text).toMatch(/سامي|ليلى/);
     expect(lines).toEqual([final]);
   });
 

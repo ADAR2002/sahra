@@ -1,8 +1,7 @@
 import {
   joinRoomPayloadSchema,
-  MAFIA_MIN_PLAYERS,
   MAX_PLAYERS,
-  MIN_PLAYERS,
+  minPlayersFor,
   NICKNAME_MAX_LENGTH,
   type RoomView,
   ROOM_CODE_LENGTH,
@@ -175,7 +174,7 @@ function PlayerLobby({ room, meId }: { room: RoomView; meId: string }) {
   const me = room.players.find((p) => p.id === meId)!;
   const vip = room.players.find((p) => p.isVip);
   const connectedCount = room.players.filter((p) => p.connected).length;
-  const minPlayers = room.mode === 'MAFIA' ? MAFIA_MIN_PLAYERS : MIN_PLAYERS;
+  const minPlayers = minPlayersFor(room.mode);
 
   const onStart = async () => {
     const res = await startGame();
@@ -203,9 +202,9 @@ function PlayerLobby({ room, meId }: { room: RoomView; meId: string }) {
         {room.players.length}/{MAX_PLAYERS} لاعبين
       </p>
       <p className="text-indigo-200">
-        {room.mode === 'MAFIA'
-          ? `منلعب: ${modeLabel(room.mode)}`
-          : `موضوع السهرة: ${themeLabel(room.theme)}`}
+        {room.mode === 'PARTY'
+          ? `موضوع السهرة: ${themeLabel(room.theme)}`
+          : `منلعب: ${modeLabel(room.mode)}`}
       </p>
       <HowToPlayDetails mode={room.mode} />
 

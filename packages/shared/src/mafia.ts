@@ -87,12 +87,6 @@ export interface MafiaMeView {
   vote: { targetIds: string[]; myVote: string | null } | null;
 }
 
-export const gameModeSchema = z.enum(['PARTY', 'MAFIA']);
-export type GameMode = z.infer<typeof gameModeSchema>;
-
-export const roomModePayloadSchema = z.object({ mode: gameModeSchema });
-export type RoomModePayload = z.input<typeof roomModePayloadSchema>;
-
 export const mafiaNightPayloadSchema = z.object({ targetId: z.uuid() });
 export type MafiaNightPayload = z.input<typeof mafiaNightPayloadSchema>;
 

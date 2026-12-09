@@ -324,9 +324,11 @@ export class GameGateway
       this.metrics.gameStarted();
       const game = result.state.game;
       this.logger.log(
-        game
-          ? `room ${session.roomCode} started with ${game.packSource} pack "${game.packTitle}"`
-          : `room ${session.roomCode} started Mafia with ${result.state.players.length} players`,
+        !game
+          ? `room ${session.roomCode} started Mafia with ${result.state.players.length} players`
+          : result.state.mode === 'LIAR'
+            ? `room ${session.roomCode} started «مين الكذّاب؟» with ${game.triviaSource} trivia "${game.triviaTitle}"`
+            : `room ${session.roomCode} started with ${game.packSource} pack "${game.packTitle}"`,
       );
       return null;
     });

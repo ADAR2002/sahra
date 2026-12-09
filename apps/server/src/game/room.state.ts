@@ -10,6 +10,7 @@ import type {
 import type { PackSource } from '@sahra/shared';
 import type { PromptCard, PromptPack, TriviaCard, TriviaPack } from './content.js';
 import type { CommentaryFacts } from './commentary.js';
+import type { RoundConfig } from './rules.js';
 import type { MatchupResult } from './scoring.js';
 import type { Timings } from './timings.js';
 
@@ -18,9 +19,10 @@ import type { Timings } from './timings.js';
  * server are then treated as expired instead of crashing the new code.
  * (2 = Phase 2: deadline, game, scores. 3 = Phase 3: theme, usedPackIds.
  *  4 = Phase 4: LIAR round, trivia deck, answers with several authors.
- *  5 = Mafia: mode, mafia.)
+ *  5 = Mafia: mode, mafia.
+ *  6 = «مين الكذّاب؟» mode: the game's rounds, trivia title, askedTrivia.)
  */
-export const ROOM_SCHEMA = 5;
+export const ROOM_SCHEMA = 6;
 
 /**
  * Server-side truth about a room. This is what lives in Redis.
@@ -41,13 +43,18 @@ export interface RoomState {
   deadline: number | null;
   /** Which game the room plays: picked in the lobby. */
   mode: GameMode;
-  /** Party mode's game. Null in the lobby. */
+  /** The game of the round-based modes (party, «مين الكذّاب؟»). Null in the lobby. */
   game: GameState | null;
   /** Mafia mode's game. Null in the lobby. */
   mafia: MafiaState | null;
   theme: ThemeChoice;
   /** Packs this room already played, so "play again" gets fresh prompts. */
   usedPackIds: string[];
+  /**
+   * Trivia questions this room has already asked ("packId/questionId"), so
+   * "play again" asks new ones first, even when it falls back to the same pack.
+   */
+  askedTrivia: string[];
   createdAt: number;
   updatedAt: number;
   version: number;
@@ -73,10 +80,14 @@ export interface GameState {
   /** The pack, shuffled once at the start. Drawn in order, so no repeats within a game. */
   deck: PromptCard[];
   deckIndex: number;
-  /** Same idea for the LIAR round's questions. */
+  /** Same idea for the LIAR rounds' questions (the room's unasked ones first). */
   triviaPackId: string;
+  triviaTitle: string;
+  triviaSource: PackSource;
   triviaDeck: TriviaCard[];
   triviaIndex: number;
+  /** This game's rounds, fixed at the start (they depend on the mode). */
+  rounds: RoundConfig[];
   /** 1-based. */
   round: number;
   /** This round's prompts and who must answer each. */
@@ -167,7 +178,7 @@ export type RoomEvent =
       actor: Actor;
       seed: number;
       pack: PromptPack;
-      /** Questions for the LIAR round. */
+      /** Questions for the LIAR rounds. */
       trivia: TriviaPack;
     }
   | { type: 'ANSWER_SUBMITTED'; playerId: string; promptId: string; text: string }
