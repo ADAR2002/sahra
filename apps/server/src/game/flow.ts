@@ -1,4 +1,10 @@
-import { blankFact, minPlayersFor, TRIVIA_CATEGORY_IDS, type TriviaCategory } from '@sahra/shared';
+import {
+  blankFact,
+  LIAR_BETS,
+  minPlayersFor,
+  TRIVIA_CATEGORY_IDS,
+  type TriviaCategory,
+} from '@sahra/shared';
 import type { TriviaCard } from './content.js';
 import { type GameError, type GameErrorCode, gameError } from './room.errors.js';
 import type {
@@ -16,7 +22,7 @@ import { assignPairs } from './assign.js';
 import { answerKey, sameAnswer } from './normalize.js';
 import { Rng } from './random.js';
 import { groupRounds, LIAR_ROUNDS, type RoundConfig, roundConfig, roundsFor } from './rules.js';
-import { scoreLiar, scoreMatchup } from './scoring.js';
+import { scoreLiar, scoreMatchup, settleBets } from './scoring.js';
 import { DEFAULT_TIMINGS, type Timings } from './timings.js';
 
 /**
@@ -221,7 +227,17 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
         if (answer.authorIds.includes(event.playerId)) {
           return fail('NOT_ALLOWED', 'You cannot vote for yourself');
         }
+        const bet = event.bet ?? 0;
+        if (bet > 0) {
+          const score = draft.players.find((p) => p.id === event.playerId)?.score ?? 0;
+          if (!matchup.bets) return fail('NOT_ALLOWED', 'No bets on this question');
+          if (!(LIAR_BETS as readonly number[]).includes(bet)) {
+            return fail('NOT_ALLOWED', 'Not a bet on offer');
+          }
+          if (bet > score) return fail('NOT_ALLOWED', 'You cannot bet more than you have');
+        }
         matchup.votes[event.playerId] = answer.id;
+        if (matchup.bets) matchup.bets[event.playerId] = bet;
         maybeFinishVoting(draft, game, step);
         return CHANGED;
       });
@@ -543,6 +559,7 @@ function endAnswering(s: RoomState, game: GameState, step: Step): void {
         voterIds:
           kind === 'PAIRS' ? playerIds.filter((id) => !prompt.authorIds.includes(id)) : playerIds,
         votes: {},
+        bets: null,
         result: null,
       },
     ];
@@ -602,6 +619,7 @@ function liarMatchup(
     answers: step.rng.shuffle(answers),
     voterIds: playerIds.filter((id) => id !== owner),
     votes: {},
+    bets: null,
     result: null,
   };
 }
@@ -613,9 +631,18 @@ function enterMatchup(s: RoomState, game: GameState, step: Step): void {
     reveal(s, game, step);
     return;
   }
+  // «مين الكذّاب؟»: the game's last question takes bets, so it gets a little longer.
+  matchup.bets = takesBets(s, game) ? {} : null;
   s.phase = 'VOTING';
-  s.deadline = step.now + step.t.votingMs;
+  s.deadline = step.now + step.t.votingMs + (matchup.bets ? step.t.betVotingExtraMs : 0);
   maybeFinishVoting(s, game, step); // e.g. every voter is offline
+}
+
+/** Bets are on in the last round of «مين الكذّاب؟» mode (the ×3 question), not in the party game. */
+function takesBets(s: RoomState, game: GameState): boolean {
+  return (
+    s.mode === 'LIAR' && game.round === game.rounds.length && roundConfig(game).kind === 'LIAR'
+  );
 }
 
 function maybeFinishVoting(s: RoomState, game: GameState, step: Step): void {
@@ -639,6 +666,9 @@ function reveal(s: RoomState, game: GameState, step: Step): void {
       forfeit: false,
     };
     Object.assign(playerPoints, score.playerPoints);
+    for (const [playerId, won] of Object.entries(settleBets(matchup))) {
+      playerPoints[playerId] = (playerPoints[playerId] ?? 0) + won;
+    }
   } else {
     matchup.result = scoreMatchup(matchup.answers, matchup.votes, multiplier);
     for (const answer of matchup.answers) {
@@ -656,7 +686,10 @@ function reveal(s: RoomState, game: GameState, step: Step): void {
     game.roundPoints[player.id] = (game.roundPoints[player.id] ?? 0) + points;
   }
   s.phase = 'MATCHUP_REVEAL';
-  s.deadline = step.now + (kind === 'LIAR' ? step.t.liarRevealMs : step.t.revealMs);
+  s.deadline =
+    step.now +
+    (kind === 'LIAR' ? step.t.liarRevealMs : step.t.revealMs) +
+    (matchup.bets ? step.t.betRevealExtraMs : 0);
 }
 
 function nextMatchup(s: RoomState, game: GameState, step: Step): void {

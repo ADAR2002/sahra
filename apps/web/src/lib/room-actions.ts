@@ -91,7 +91,8 @@ export const startGame = () => request('game:start', {});
 export const restartGame = () => request('game:restart', {});
 export const submitAnswer = (promptId: string, text: string) =>
   request('answer:submit', { promptId, text });
-export const castVote = (answerId: string) => request('vote:cast', { answerId });
+export const castVote = (answerId: string, bet = 0) =>
+  request('vote:cast', bet > 0 ? { answerId, bet } : { answerId });
 /** «مين الكذّاب؟»: what my question this round is about. */
 export const pickCategory = (category: TriviaCategory) => request('category:pick', { category });
 export const kickPlayer = (playerId: string) => request('room:kick', { playerId });

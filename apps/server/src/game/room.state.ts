@@ -25,9 +25,10 @@ import type { Timings } from './timings.js';
  *  6 = «مين الكذّاب؟» mode: the game's rounds, trivia title, askedTrivia.
  *  7 = askedTrivia → askedContent (prompts too).
  *  8 = «عن الشلّة»: liarSource, the players' facts, questions about a player.
- *  9 = picking categories: pickerIndex, categoryPicks, a category per prompt.)
+ *  9 = picking categories: pickerIndex, categoryPicks, a category per prompt.
+ * 10 = bets on the last «مين الكذّاب؟» question: MatchupState.bets.)
  */
-export const ROOM_SCHEMA = 9;
+export const ROOM_SCHEMA = 10;
 
 /**
  * Server-side truth about a room. This is what lives in Redis.
@@ -171,6 +172,11 @@ export interface MatchupState {
   voterIds: string[];
   /** Voter id → answer id. */
   votes: Record<string, string>;
+  /**
+   * «مين الكذّاب؟», the game's last question: voter id → what they bet on
+   * finding the truth (0 = no bet). Null when this matchup takes no bets.
+   */
+  bets: Record<string, number> | null;
   result: MatchupResult | null;
 }
 
@@ -233,7 +239,7 @@ export type RoomEvent =
   | { type: 'CATEGORY_PICKED'; playerId: string; category: TriviaCategory }
   /** «عن الشلّة»: a player's fact (whole sentence), the part to hide, and their lie for it. */
   | { type: 'FACT_SUBMITTED'; playerId: string; text: string; hidden: string; fake: string }
-  | { type: 'VOTE_CAST'; playerId: string; answerId: string }
+  | { type: 'VOTE_CAST'; playerId: string; answerId: string; bet?: number }
   /** A phase timer fired. Ignored unless `deadline` is still the room's current one. */
   | { type: 'DEADLINE_REACHED'; deadline: number }
   | { type: 'GAME_RESTARTED'; actor: Actor }

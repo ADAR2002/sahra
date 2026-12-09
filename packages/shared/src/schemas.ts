@@ -77,5 +77,12 @@ export const answerSubmitPayloadSchema = z.object({
 });
 export type AnswerSubmitPayload = z.input<typeof answerSubmitPayloadSchema>;
 
-export const voteCastPayloadSchema = z.object({ answerId: gameIdSchema });
+/** «مين الكذّاب؟»: what a player may bet on finding the truth in the game's last question. */
+export const LIAR_BETS = [300, 600, 1000] as const;
+
+export const voteCastPayloadSchema = z.object({
+  answerId: gameIdSchema,
+  /** Only in a question that takes bets; 0 or missing = no bet. */
+  bet: z.number().int().min(0).max(1_000_000).optional(),
+});
 export type VoteCastPayload = z.input<typeof voteCastPayloadSchema>;

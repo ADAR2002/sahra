@@ -8,6 +8,7 @@ import {
 import { toMafiaMeView, toMafiaView } from './mafia.view.js';
 import type { GameState, MatchupState, RoomState } from './room.state.js';
 import { roundConfig } from './rules.js';
+import { settleBets } from './scoring.js';
 
 /**
  * The ONLY way room state leaves the server. Whitelists fields instead of
@@ -113,8 +114,15 @@ function toMatchupView(m: MatchupState, revealed: boolean): MatchupView {
     })),
     votedPlayerIds: Object.keys(m.votes),
     voterCount: m.voterIds.length,
+    betting: m.bets !== null,
     result: result
-      ? { winnerAnswerId: result.winnerAnswerId, sweep: result.sweep, forfeit: result.forfeit }
+      ? {
+          winnerAnswerId: result.winnerAnswerId,
+          sweep: result.sweep,
+          forfeit: result.forfeit,
+          // Bets stay secret until the reveal, so nobody copies the confident ones.
+          bets: settleBets(m),
+        }
       : null,
   };
 }
@@ -151,6 +159,7 @@ export function toMeView(state: RoomState, playerId: string): MeView {
         canVote: m.voterIds.includes(playerId),
         myVote: m.votes[playerId] ?? null,
         myAnswerId: m.answers.find((a) => a.authorIds.includes(playerId))?.id ?? null,
+        myBet: m.bets?.[playerId] ?? 0,
       };
     }
   }

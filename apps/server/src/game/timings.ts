@@ -12,6 +12,10 @@ export interface Timings {
   /** «عن الشلّة»: everyone writes a fact about themselves, the part to hide, and a lie. */
   factWritingMs: number;
   votingMs: number;
+  /** «مين الكذّاب؟»: extra time to vote when there's a bet to decide too. */
+  betVotingExtraMs: number;
+  /** …and to take in who won and lost their bets at the reveal. */
+  betRevealExtraMs: number;
   revealMs: number;
   /** LIAR reveals more: every fake, who fell for it, then the truth. */
   liarRevealMs: number;
@@ -36,6 +40,8 @@ export const DEFAULT_TIMINGS: Timings = {
   categoryPickMs: 12_000,
   factWritingMs: 120_000,
   votingMs: 20_000,
+  betVotingExtraMs: 5_000,
+  betRevealExtraMs: 4_000,
   revealMs: 6_000,
   liarRevealMs: 10_000,
   roundResultsMs: 8_000,

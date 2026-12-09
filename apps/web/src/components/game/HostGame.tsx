@@ -11,6 +11,7 @@ import { PromptText } from '../PromptText';
 import { CategoryChip, categoryInfo } from './CategoryChip';
 import { HostCommentary } from './HostCommentary';
 import {
+  signed,
   MEDALS,
   playerById,
   ranked,
@@ -213,7 +214,8 @@ function MatchupScreen({
         {!revealed && (
           <>
             <span className="text-indigo-200">
-              {liar ? 'وين الجواب الصح؟ اختاروا عموبايلاتكن' : 'صوّتوا عالأهضم!'}{' '}
+              {liar ? 'وين الجواب الصح؟ اختاروا عموبايلاتكن' : 'صوّتوا عالأهضم!'}
+              {matchup.betting && <span className="text-amber-300"> وراهنوا 🎲</span>}{' '}
               {matchup.votedPlayerIds.length}/{matchup.voterCount}
             </span>
             {matchup.votedPlayerIds.map((id) => {
@@ -221,6 +223,13 @@ function MatchupScreen({
               return p ? <PlayerAvatar key={id} player={p} size="sm" /> : null;
             })}
           </>
+        )}
+        {result && Object.keys(result.bets).length > 0 && (
+          <BetResults
+            room={room}
+            bets={result.bets}
+            delayS={(revealOrder.length - 1) * REVEAL_STEP_S + 0.8}
+          />
         )}
         {result?.sweep && (
           <span className="animate-bounce text-amber-300">سهرة كاملة! 🔥 كل الأصوات إلو</span>
@@ -233,6 +242,39 @@ function MatchupScreen({
         )}
       </footer>
     </main>
+  );
+}
+
+/** The last question's bets, once the truth is out: who won, who lost. */
+function BetResults({
+  room,
+  bets,
+  delayS,
+}: {
+  room: RoomView;
+  bets: Record<string, number>;
+  delayS: number;
+}) {
+  return (
+    <ul
+      className="reveal-in flex flex-wrap justify-center gap-4"
+      style={{ animationDelay: `${delayS}s` }}
+    >
+      {Object.entries(bets).map(([id, won]) => {
+        const p = playerById(room, id);
+        if (!p) return null;
+        return (
+          <li
+            key={id}
+            className={`flex items-center gap-3 rounded-full px-5 py-2 ${won > 0 ? 'bg-emerald-500/20' : 'bg-rose-500/20'}`}
+          >
+            <PlayerAvatar player={p} size="sm" />
+            {p.nickname} {won > 0 ? 'ربح الرهان 🔥' : 'خسر الرهان 💸'}
+            <Points value={won} className={won > 0 ? 'text-emerald-300' : 'text-rose-300'} />
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -408,8 +450,11 @@ function Scoreboard({ room, animate = false }: { room: RoomView; animate?: boole
             <span className="w-12 text-indigo-300 tabular-nums">{MEDALS[rank - 1] ?? rank}</span>
             <PlayerAvatar player={real} size="sm" />
             <span className="flex-1 truncate font-bold">{real.nickname}</span>
-            {(roundPoints[real.id] ?? 0) > 0 && (
-              <Points value={roundPoints[real.id] ?? 0} className="text-2xl text-emerald-300" />
+            {(roundPoints[real.id] ?? 0) !== 0 && (
+              <Points
+                value={roundPoints[real.id] ?? 0}
+                className={`text-2xl ${(roundPoints[real.id] ?? 0) > 0 ? 'text-emerald-300' : 'text-rose-300'}`}
+              />
             )}
             <span className="w-28 text-end font-extrabold">
               {animate ? (
@@ -476,11 +521,11 @@ function PackBadge({ pack }: { pack: GameView['pack'] }) {
   );
 }
 
-/** "+200": kept left-to-right, or RTL layout would show it as "200+". */
+/** "+200" / "−300": kept left-to-right, or RTL layout would show it as "200+". */
 function Points({ value, className = '' }: { value: number; className?: string }) {
   return (
     <bdi dir="ltr" className={`tabular-nums ${className}`}>
-      +{value}
+      {signed(value)}
     </bdi>
   );
 }

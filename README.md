@@ -4,7 +4,7 @@ An Arabic (Syrian dialect), AI-powered party game for gatherings. One shared scr
 everyone plays from their phone's browser. No installs, no accounts.
 
 > Status: **Phase 9: free without AI.** Built-in content per theme, no repeats, players pick the
-> category of each «مين الكذّاب؟» question, and «مين الكذّاب؟ عن الشلّة» where the players write the
+> category of each «مين الكذّاب؟» question, bets on its last question, and «مين الكذّاب؟ عن الشلّة» where the players write the
 > questions about themselves (see
 > [Playing for free](#playing-for-free-the-built-in-content)). The lobby offers three games: the
 > party game below, the trivia bluff game on its own (see
@@ -222,6 +222,19 @@ rules and points (see above); only the list of rounds changes (`roundsFor(mode)`
   questions last thirteen games before one comes back.
 - No prompt pack is played, so the theme picker is hidden and the screen names the trivia pack.
   In its place the lobby asks «منين الأسئلة؟»: 📚 built-in questions or 👥 «عن الشلّة».
+
+### Betting on the last question
+
+The ×3 question that ends a «مين الكذّاب؟» game takes bets (built-in questions and «عن الشلّة»,
+not the party game's trivia round). On the voting screen each phone picks «بلا رهان» (the default),
+💰 300, 🔥 600 or 💣 1000 (`LIAR_BETS` in `@sahra/shared`), then taps the answer it believes.
+
+- **Found the truth:** the usual 200×3, plus the bet. **Fooled:** the bet is lost.
+- **No more than you have:** bigger bets are greyed out on the phone and refused by the server, so
+  nobody's score goes below zero.
+- **Secret until the reveal** (`MatchupState.bets`), so nobody copies the confident ones; then the
+  host screen shows who won and lost (`settleBets` in `scoring.ts`), with the truth card.
+- 5s more to vote (`betVotingExtraMs`) and 4s more to take in the reveal (`betRevealExtraMs`).
 
 ### Picking the category
 

@@ -103,3 +103,18 @@ export function scoreLiar(
   }
   return { answerPoints, playerPoints };
 }
+
+/** Each bet is won (+bet) if its player found the truth, lost (-bet) if they were fooled. */
+export function settleBets(matchup: {
+  answers: readonly LiarAnswer[];
+  votes: Readonly<Record<string, string>>;
+  bets: Readonly<Record<string, number>> | null;
+}): Record<string, number> {
+  const settled: Record<string, number> = {};
+  for (const [voterId, bet] of Object.entries(matchup.bets ?? {})) {
+    if (bet <= 0) continue;
+    const picked = matchup.answers.find((a) => a.id === matchup.votes[voterId]);
+    settled[voterId] = picked?.kind === 'TRUTH' ? bet : -bet;
+  }
+  return settled;
+}

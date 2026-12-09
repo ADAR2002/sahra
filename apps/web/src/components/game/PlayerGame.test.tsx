@@ -164,6 +164,7 @@ describe('PlayerGame: voting', () => {
     ],
     votedPlayerIds: [],
     voterCount: 1,
+    betting: false,
     result: null,
   };
   const votingRoom = room({ phase: 'VOTING', game: { ...room({}).game!, matchup } });
@@ -172,19 +173,19 @@ describe('PlayerGame: voting', () => {
     render(
       <PlayerGame
         room={votingRoom}
-        me={me({ voting: { canVote: true, myVote: null, myAnswerId: null } })}
+        me={me({ voting: { canVote: true, myVote: null, myAnswerId: null, myBet: 0 } })}
         meId="a"
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'الغاز' }));
-    await waitFor(() => expect(castVote).toHaveBeenCalledWith('x2'));
+    await waitFor(() => expect(castVote).toHaveBeenCalledWith('x2', 0));
   });
 
   it("an author can't vote on their own prompt", () => {
     render(
       <PlayerGame
         room={votingRoom}
-        me={me({ voting: { canVote: false, myVote: null, myAnswerId: 'x1' } })}
+        me={me({ voting: { canVote: false, myVote: null, myAnswerId: 'x1', myBet: 0 } })}
         meId="a"
       />,
     );
@@ -196,7 +197,7 @@ describe('PlayerGame: voting', () => {
     render(
       <PlayerGame
         room={votingRoom}
-        me={me({ voting: { canVote: true, myVote: null, myAnswerId: 'x1' } })}
+        me={me({ voting: { canVote: true, myVote: null, myAnswerId: 'x1', myBet: 0 } })}
         meId="a"
       />,
     );
@@ -208,7 +209,7 @@ describe('PlayerGame: voting', () => {
     render(
       <PlayerGame
         room={votingRoom}
-        me={me({ voting: { canVote: true, myVote: 'x2', myAnswerId: null } })}
+        me={me({ voting: { canVote: true, myVote: 'x2', myAnswerId: null, myBet: 0 } })}
         meId="a"
       />,
     );
@@ -255,19 +256,20 @@ describe('PlayerGame: مين الكذّاب', () => {
       ],
       votedPlayerIds: [],
       voterCount: 3,
+      betting: false,
       result: null,
     };
     render(
       <PlayerGame
         room={room({ phase: 'VOTING', game: { ...liarGame, matchup } })}
-        me={me({ voting: { canVote: true, myVote: null, myAnswerId: 'm3' } })}
+        me={me({ voting: { canVote: true, myVote: null, myAnswerId: 'm3', myBet: 0 } })}
         meId="a"
       />,
     );
     expect(screen.getByText(/وين الجواب الصح/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '8' })).not.toBeInTheDocument(); // my own fake
     fireEvent.click(screen.getByRole('button', { name: '3' }));
-    await waitFor(() => expect(castVote).toHaveBeenCalledWith('m1'));
+    await waitFor(() => expect(castVote).toHaveBeenCalledWith('m1', 0));
   });
 
   it('at the reveal, adds up points from finding the truth and from fooling others', () => {
@@ -293,7 +295,8 @@ describe('PlayerGame: مين الكذّاب', () => {
       ],
       votedPlayerIds: ['a', 'b', 'c'],
       voterCount: 3,
-      result: { winnerAnswerId: null, sweep: false, forfeit: false },
+      betting: false,
+      result: { winnerAnswerId: null, sweep: false, forfeit: false, bets: {} },
     };
     render(
       <PlayerGame
@@ -398,6 +401,7 @@ describe('PlayerGame: «عن الشلّة»', () => {
           answers: [],
           votedPlayerIds: [],
           voterCount: 2,
+          betting: false,
           result: null,
         },
       },
@@ -405,7 +409,10 @@ describe('PlayerGame: «عن الشلّة»', () => {
     render(
       <PlayerGame
         room={voting}
-        me={me({ phase: 'VOTING', voting: { canVote: false, myVote: null, myAnswerId: 'x' } })}
+        me={me({
+          phase: 'VOTING',
+          voting: { canVote: false, myVote: null, myAnswerId: 'x', myBet: 0 },
+        })}
         meId="a"
       />,
     );
@@ -474,5 +481,95 @@ describe('PlayerGame: picking a category', () => {
       />,
     );
     expect(screen.getByText('🦁 حيوانات')).toBeInTheDocument();
+  });
+});
+
+describe('PlayerGame: betting on the last question', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const matchup = {
+    prompt: 'الأخطبوط عندو ___ قلوب',
+    aboutPlayerId: null,
+    category: null,
+    answers: [
+      { id: 'x1', text: '3', reveal: null },
+      { id: 'x2', text: '2', reveal: null },
+    ],
+    votedPlayerIds: [],
+    voterCount: 3,
+    betting: true,
+    result: null,
+  };
+  const betRoom = (score: number) => {
+    const r = room({
+      phase: 'VOTING',
+      mode: 'LIAR',
+      game: { ...room({}).game!, roundKind: 'LIAR', matchup },
+    });
+    return { ...r, players: r.players.map((p) => (p.id === 'a' ? { ...p, score } : p)) };
+  };
+  const voting = { canVote: true, myVote: null, myAnswerId: null, myBet: 0 };
+
+  it('picks a bet, then votes with it; bets above my score are off', async () => {
+    render(<PlayerGame room={betRoom(700)} me={me({ voting })} meId="a" />);
+    expect(screen.getByRole('radio', { name: 'بلا رهان' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: /1000/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: /600/ }));
+    fireEvent.click(screen.getByRole('button', { name: '3' }));
+    await waitFor(() => expect(castVote).toHaveBeenCalledWith('x1', 600));
+  });
+
+  it('no bets on other questions', () => {
+    render(
+      <PlayerGame
+        room={{
+          ...betRoom(700),
+          game: { ...betRoom(700).game!, matchup: { ...matchup, betting: false } },
+        }}
+        me={me({ voting })}
+        meId="a"
+      />,
+    );
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  });
+
+  it('after voting it says what I bet; at the reveal, what I lost', () => {
+    const { rerender } = render(
+      <PlayerGame
+        room={betRoom(700)}
+        me={me({ voting: { ...voting, myVote: 'x2', myBet: 600 } })}
+        meId="a"
+      />,
+    );
+    expect(screen.getByText(/راهنت بـ 600/)).toBeInTheDocument();
+    const revealed = {
+      ...matchup,
+      answers: [
+        {
+          id: 'x1',
+          text: '3',
+          reveal: { authorIds: [], kind: 'TRUTH' as const, voterIds: [], points: 0 },
+        },
+        {
+          id: 'x2',
+          text: '2',
+          reveal: { authorIds: ['b'], kind: 'PLAYER' as const, voterIds: ['a'], points: 300 },
+        },
+      ],
+      result: { winnerAnswerId: null, sweep: false, forfeit: false, bets: { a: -600 } },
+    };
+    rerender(
+      <PlayerGame
+        room={{
+          ...betRoom(100),
+          phase: 'MATCHUP_REVEAL',
+          game: { ...betRoom(100).game!, matchup: revealed },
+        }}
+        me={me({})}
+        meId="a"
+      />,
+    );
+    expect(screen.getByText('−600')).toBeInTheDocument();
+    expect(screen.getByText(/راحوا عليك/)).toBeInTheDocument();
   });
 });

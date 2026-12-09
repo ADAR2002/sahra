@@ -73,8 +73,11 @@ export function myRevealPoints(matchup: MatchupView | null | undefined, meId: st
     if (r.authorIds.includes(meId)) return sum + r.points;
     if (r.kind === 'TRUTH' && r.voterIds.includes(meId)) return sum + r.points;
     return sum;
-  }, 0);
+  }, matchup.result?.bets[meId] ?? 0);
 }
+
+/** "+200" / "−300": signed, with a real minus sign. */
+export const signed = (n: number) => (n < 0 ? `−${-n}` : `+${n}`);
 
 export const MEDALS = ['🥇', '🥈', '🥉'];
 

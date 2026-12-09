@@ -1,6 +1,7 @@
 import {
   ANSWER_MAX_LENGTH,
   answerTextSchema,
+  LIAR_BETS,
   type MeView,
   type RoomView,
   type TriviaCategory,
@@ -14,7 +15,7 @@ import { CategoryChip, categoryInfo } from './CategoryChip';
 import { FactForm } from './FactForm';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { PromptText } from '../PromptText';
-import { MEDALS, myRevealPoints, ranked, roundHint, roundTitle } from './game-utils';
+import { signed, MEDALS, myRevealPoints, ranked, roundHint, roundTitle } from './game-utils';
 
 /** The phone during a game: what THIS player can do right now. */
 export function PlayerGame({
@@ -183,7 +184,13 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
           </Message>
         );
       }
-      if (voting.myVote) return <Message emoji="✅" title="صوّتت! اطّلع عالشاشة" />;
+      if (voting.myVote) {
+        return (
+          <Message emoji="✅" title="صوّتت! اطّلع عالشاشة">
+            {voting.myBet > 0 && `وراهنت بـ ${voting.myBet} 🎲`}
+          </Message>
+        );
+      }
       return (
         <>
           <Countdown deadline={room.deadline} size="sm" />
@@ -193,6 +200,7 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
             category={matchup.category}
             prompt={matchup.prompt}
             options={matchup.answers.filter((a) => a.text !== null && a.id !== voting.myAnswerId)}
+            maxBet={matchup.betting ? (room.players.find((p) => p.id === meId)?.score ?? 0) : null}
           />
         </>
       );
@@ -202,11 +210,16 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
       const myPoints = myRevealPoints(room.game?.matchup, meId);
       return (
         <Message emoji="📺" title="اطّلع عالشاشة">
-          {myPoints ? (
+          {myPoints > 0 && (
             <b className="text-3xl text-emerald-300">
-              <bdi dir="ltr">+{myPoints}</bdi> إلك!
+              <bdi dir="ltr">{signed(myPoints)}</bdi> إلك!
             </b>
-          ) : null}
+          )}
+          {myPoints < 0 && (
+            <b className="text-3xl text-rose-300">
+              <bdi dir="ltr">{signed(myPoints)}</bdi> راحوا عليك 💸
+            </b>
+          )}
         </Message>
       );
     }
@@ -303,8 +316,11 @@ function VoteButtons({
   liar,
   about,
   category = null,
+  maxBet = null,
 }: {
   liar: boolean;
+  /** «مين الكذّاب؟», the last question: bets up to this much (my score). Null = no bets. */
+  maxBet?: number | null;
   category?: TriviaCategory | null;
   /** «عن الشلّة»: whose fact this is. */
   about?: string | null;
@@ -313,10 +329,11 @@ function VoteButtons({
 }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [bet, setBet] = useState(0);
 
   const onVote = async (answerId: string) => {
     setBusy(true);
-    const res = await castVote(answerId);
+    const res = await castVote(answerId, bet);
     setBusy(false);
     if (!res.ok) setError(errorMessage(res.error.code));
   };
@@ -333,6 +350,7 @@ function VoteButtons({
       <p className="text-center text-2xl font-extrabold">
         {liar ? 'وين الجواب الصح؟ 🕵️' : 'شو الأهضم؟'}
       </p>
+      {maxBet !== null && <BetPicker bet={bet} maxBet={maxBet} onChange={setBet} />}
       {options.map((option) => (
         <button
           key={option.id}
@@ -350,6 +368,46 @@ function VoteButtons({
         </p>
       )}
     </div>
+  );
+}
+
+const BET_EMOJI: Record<number, string> = { 300: '💰', 600: '🔥', 1000: '💣' };
+
+/** «مين الكذّاب؟», the last question: how sure am I? Won if I find the truth, lost if I'm fooled. */
+function BetPicker({
+  bet,
+  maxBet,
+  onChange,
+}: {
+  bet: number;
+  maxBet: number;
+  onChange: (bet: number) => void;
+}) {
+  const choices = [0, ...LIAR_BETS];
+  return (
+    <fieldset className="rounded-2xl border-2 border-amber-400/60 p-3">
+      <legend className="px-2 font-bold text-amber-300">🎲 قديش متأكد؟ راهن قبل ما تختار</legend>
+      <div className="grid grid-cols-4 gap-2" role="radiogroup">
+        {choices.map((amount) => (
+          <button
+            key={amount}
+            type="button"
+            role="radio"
+            aria-checked={bet === amount}
+            disabled={amount > maxBet}
+            onClick={() => onChange(amount)}
+            className={`rounded-xl px-1 py-2 text-sm font-extrabold disabled:opacity-30 ${
+              bet === amount ? 'bg-amber-400 text-indigo-950' : 'bg-indigo-800'
+            }`}
+          >
+            {amount === 0 ? 'بلا رهان' : `${BET_EMOJI[amount] ?? ''} ${amount}`}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-center text-xs text-indigo-300">
+        لقيت الصح؟ بتربحهن فوق نقاطك. انضحك عليك؟ بيروحوا.
+      </p>
+    </fieldset>
   );
 }
 

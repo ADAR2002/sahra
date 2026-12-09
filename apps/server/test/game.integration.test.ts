@@ -184,6 +184,52 @@ describe('a full game (integration)', () => {
     expect(asked.sort()).toEqual([...picked].sort());
   });
 
+  it('«مين الكذّاب؟»: a bet on the last question goes over the socket and is settled at the reveal', async () => {
+    const { host, phones } = await setup(['سامي', 'لينا', 'رامي']);
+    phones.slice(1).forEach(({ phone }) => autoplay(phone));
+    const { phone: gambler, playerId } = phones[0]!;
+    const acks: string[] = [];
+    let myBet = 0;
+    const done = new Set<string>();
+    gambler.socket.on('me:state', (me: MeView) => {
+      for (const p of me.prompts) {
+        if (p.answer !== null || done.has(p.promptId)) continue;
+        done.add(p.promptId);
+        void gambler.send('answer:submit', { promptId: p.promptId, text: `كذبة ${p.promptId}` });
+      }
+      const room = gambler.room;
+      const matchup = room?.game?.matchup;
+      const key = `vote:${room?.game?.round}:${room?.game?.matchupIndex}`;
+      if (!me.voting?.canVote || me.voting.myVote !== null || !matchup || done.has(key)) return;
+      done.add(key);
+      const pick = matchup.answers.find((a) => a.text !== null && a.id !== me.voting!.myAnswerId)!;
+      if (!matchup.betting) {
+        void gambler.send('vote:cast', { answerId: pick.id });
+        return;
+      }
+      // The last question: a bet above my score is refused, then the biggest I can afford goes in.
+      const score = room!.players.find((p) => p.id === playerId)!.score;
+      void (async () => {
+        const tooMuch = await gambler.send('vote:cast', { answerId: pick.id, bet: 1_000_000 });
+        acks.push(tooMuch.ok ? 'ok' : tooMuch.error.code);
+        myBet = [1000, 600, 300].find((b) => b <= score) ?? 0;
+        const res = await gambler.send('vote:cast', { answerId: pick.id, bet: myBet });
+        acks.push(res.ok ? 'ok' : res.error.code);
+      })();
+    });
+
+    assert((await gambler.send('room:mode', { mode: 'LIAR' })).ok);
+    await host.waitForRoom((r) => r.mode === 'LIAR');
+    assert((await host.send('game:start', {})).ok);
+    await host.waitForRoom((r) => r.phase === 'GAME_OVER', 20_000);
+
+    expect(acks).toEqual(['NOT_ALLOWED', 'ok']);
+    const lastReveal = host.history.filter((r) => r.phase === 'MATCHUP_REVEAL').at(-1)!;
+    const settled = lastReveal.game!.matchup!.result!.bets;
+    if (myBet > 0) expect(Math.abs(settled[playerId]!)).toBe(myBet);
+    else expect(settled).toEqual({});
+  });
+
   it('«عن الشلّة»: 3 bots write a fact each, then bluff on each other’s facts to GAME_OVER', async () => {
     const { host, phones } = await setup(['سامي', 'لينا', 'رامي']);
     assert((await phones[0]!.phone.send('room:mode', { mode: 'LIAR' })).ok);

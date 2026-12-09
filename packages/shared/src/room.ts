@@ -132,6 +132,8 @@ export interface MatchupView {
   answers: AnswerView[];
   /** Who has voted (not for what) so the screen can show progress. */
   votedPlayerIds: string[];
+  /** «مين الكذّاب؟», the last question: voters may bet on finding the truth (LIAR_BETS). */
+  betting: boolean;
   voterCount: number;
   /** Filled in MATCHUP_REVEAL. */
   result: MatchupResultView | null;
@@ -162,6 +164,8 @@ export interface MatchupResultView {
   winnerAnswerId: string | null;
   /** The winner got every single vote. */
   sweep: boolean;
+  /** Bets, settled: player id → +bet if they found the truth, -bet if fooled. Only those who bet. */
+  bets: Record<string, number>;
   /** Only one answer came in, so nobody voted. */
   forfeit: boolean;
 }
@@ -189,6 +193,8 @@ export interface MeView {
     myVote: string | null;
     /** In FINAL everyone votes, but not for their own answer. */
     myAnswerId: string | null;
+    /** What I bet with my vote (0 = nothing). */
+    myBet: number;
   } | null;
   /** Mafia mode: this player's secret role and what they may do now. */
   mafia: MafiaMeView | null;

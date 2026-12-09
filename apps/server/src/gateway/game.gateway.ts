@@ -287,12 +287,13 @@ export class GameGateway
   @SubscribeMessage(clientEvent('vote:cast'))
   castVote(@ConnectedSocket() socket: AppSocket, @MessageBody() body: unknown): Promise<Ack> {
     return this.handle(async () => {
-      const { answerId } = parsePayload(voteCastPayloadSchema, body);
+      const { answerId, bet } = parsePayload(voteCastPayloadSchema, body);
       const session = this.requirePlayer(socket);
       await this.run(session.roomCode, {
         type: 'VOTE_CAST',
         playerId: session.playerId,
         answerId,
+        ...(bet ? { bet } : {}),
       });
       return null;
     });
