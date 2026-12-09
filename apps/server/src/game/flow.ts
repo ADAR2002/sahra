@@ -1,4 +1,4 @@
-import { minPlayersFor } from '@sahra/shared';
+import { blankFact, minPlayersFor } from '@sahra/shared';
 import { type GameError, type GameErrorCode, gameError } from './room.errors.js';
 import type {
   Actor,
@@ -13,7 +13,7 @@ import type {
 import { assignPairs } from './assign.js';
 import { answerKey, sameAnswer } from './normalize.js';
 import { Rng } from './random.js';
-import { type RoundConfig, roundConfig, roundsFor } from './rules.js';
+import { groupRounds, LIAR_ROUNDS, type RoundConfig, roundConfig, roundsFor } from './rules.js';
 import { scoreLiar, scoreMatchup } from './scoring.js';
 import { DEFAULT_TIMINGS, type Timings } from './timings.js';
 
@@ -29,7 +29,13 @@ import { DEFAULT_TIMINGS, type Timings } from './timings.js';
 export type GameEvent = Extract<
   RoomEvent,
   {
-    type: 'GAME_STARTED' | 'ANSWER_SUBMITTED' | 'VOTE_CAST' | 'DEADLINE_REACHED' | 'GAME_RESTARTED';
+    type:
+      | 'GAME_STARTED'
+      | 'FACT_SUBMITTED'
+      | 'ANSWER_SUBMITTED'
+      | 'VOTE_CAST'
+      | 'DEADLINE_REACHED'
+      | 'GAME_RESTARTED';
   }
 >;
 
@@ -64,9 +70,12 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
       if (draft.players.filter(isConnected).length < minPlayers) {
         return fail('NOT_ENOUGH_PLAYERS', `Need at least ${minPlayers} connected players`);
       }
-      const rounds = [...roundsFor(mode)];
+      // «عن الشلّة»: the rounds wait for the players' facts. The built-in
+      // questions stay on hand in case nobody writes one.
+      const group = mode === 'LIAR' && draft.liarSource === 'GROUP';
+      const rounds = group ? [] : [...roundsFor(mode)];
       const usesPrompts = rounds.some((r) => r.kind !== 'LIAR');
-      const usesTrivia = rounds.some((r) => r.kind === 'LIAR');
+      const usesTrivia = group || rounds.some((r) => r.kind === 'LIAR');
       if (usesPrompts && event.pack.prompts.length === 0) {
         return fail('NOT_ALLOWED', 'Prompt pack is empty');
       }
@@ -81,7 +90,7 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
       const rng = new Rng(event.seed);
       for (const p of draft.players) p.score = 0;
       // Only what this game actually plays counts as used.
-      const played = [usesPrompts && event.pack.id, usesTrivia && event.trivia.id];
+      const played = [usesPrompts && event.pack.id, usesTrivia && !group && event.trivia.id];
       for (const id of played) {
         if (id && !draft.usedPackIds.includes(id)) draft.usedPackIds.push(id);
       }
@@ -97,6 +106,7 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
         triviaSource: event.trivia.source,
         triviaDeck: unaskedFirst(event.trivia.id, event.trivia.questions, draft.askedContent, rng),
         triviaIndex: 0,
+        facts: group ? [] : null,
         rounds,
         round: 0,
         prompts: [],
@@ -105,7 +115,12 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
         matchupIndex: 0,
         roundPoints: {},
       };
-      startRound(draft, draft.game, 1, { now: ctx.now, t, rng });
+      if (group) {
+        draft.phase = 'FACT_WRITING';
+        draft.deadline = ctx.now + t.factWritingMs;
+      } else {
+        startRound(draft, draft.game, 1, { now: ctx.now, t, rng });
+      }
       draft.game.rngState = rng.state;
       return CHANGED;
     }
@@ -122,6 +137,34 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
       for (const p of draft.players) p.score = 0;
       return CHANGED;
     }
+
+    case 'FACT_SUBMITTED':
+      return withGame(draft, ctx.now, t, (game, step) => {
+        if (draft.phase !== 'FACT_WRITING' || !game.facts) {
+          return fail('WRONG_PHASE', 'Not writing facts now');
+        }
+        if (!draft.players.some((p) => p.id === event.playerId)) {
+          return fail('NOT_IN_ROOM', 'Player not in room');
+        }
+        if (game.facts.some((f) => f.ownerId === event.playerId)) {
+          return fail('ALREADY_SUBMITTED', 'Already wrote a fact');
+        }
+        const blanked = blankFact(event.text, event.hidden);
+        if (!blanked.ok) return fail('FACT_INVALID', `Bad fact: ${blanked.reason}`);
+        // Their lie must be a lie, or everyone who picks it finds the truth for free.
+        if (sameAnswer(event.hidden, event.fake)) {
+          return fail('ANSWER_IS_TRUE', 'The lie is the real answer');
+        }
+        game.facts.push({
+          id: step.rng.id(),
+          ownerId: event.playerId,
+          question: blanked.question,
+          answer: event.hidden,
+          fake: event.fake,
+        });
+        maybeFinishFactWriting(draft, game, step);
+        return CHANGED;
+      });
 
     case 'ANSWER_SUBMITTED':
       return withGame(draft, ctx.now, t, (game, step) => {
@@ -169,6 +212,9 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
       if (draft.deadline === null || draft.deadline !== event.deadline) return UNCHANGED;
       return withGame(draft, ctx.now, t, (game, step) => {
         switch (draft.phase) {
+          case 'FACT_WRITING':
+            endFactWriting(draft, game, step);
+            return CHANGED;
           case 'ROUND_INTRO':
             beginAnswering(draft, game, step);
             return CHANGED;
@@ -196,10 +242,11 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
  * player we were waiting for disconnects, the phase shouldn't hang until the timer.
  */
 export function settleAfterConnectionChange(draft: RoomState, ctx: RoomContext): boolean {
-  if (draft.phase !== 'ANSWERING' && draft.phase !== 'VOTING') return false;
   const before = draft.phase;
+  if (before !== 'FACT_WRITING' && before !== 'ANSWERING' && before !== 'VOTING') return false;
   withGame(draft, ctx.now, ctx.timings ?? DEFAULT_TIMINGS, (game, step) => {
-    if (draft.phase === 'ANSWERING') maybeFinishAnswering(draft, game, step);
+    if (before === 'FACT_WRITING') maybeFinishFactWriting(draft, game, step);
+    else if (before === 'ANSWERING') maybeFinishAnswering(draft, game, step);
     else maybeFinishVoting(draft, game, step);
     return UNCHANGED;
   });
@@ -207,6 +254,47 @@ export function settleAfterConnectionChange(draft: RoomState, ctx: RoomContext):
 }
 
 // ── steps ──────────────────────────────────────────────────────────────────
+
+function maybeFinishFactWriting(s: RoomState, game: GameState, step: Step): void {
+  const facts = game.facts ?? [];
+  const wrote = (playerId: string) => facts.some((f) => f.ownerId === playerId);
+  if (
+    everyConnectedDone(
+      s,
+      s.players.map((p) => p.id),
+      wrote,
+    )
+  ) {
+    endFactWriting(s, game, step);
+  }
+}
+
+/**
+ * The facts are in: one question per fact, shuffled, in rounds sized to fit.
+ * Whoever didn't write one in time just has no question about them. If nobody
+ * wrote any, the game plays the built-in questions instead of ending empty.
+ */
+function endFactWriting(s: RoomState, game: GameState, step: Step): void {
+  const facts = game.facts ?? [];
+  if (facts.length === 0) {
+    game.facts = null;
+    game.rounds = [...LIAR_ROUNDS];
+    if (!s.usedPackIds.includes(game.triviaPackId)) s.usedPackIds.push(game.triviaPackId);
+  } else {
+    game.rounds = groupRounds(facts.length);
+    game.triviaDeck = step.rng.shuffle(
+      facts.map((f) => ({
+        id: f.id,
+        question: f.question,
+        answer: f.answer,
+        alternates: [],
+        decoys: [f.fake],
+      })),
+    );
+    game.triviaIndex = 0;
+  }
+  startRound(s, game, 1, step);
+}
 
 function startRound(s: RoomState, game: GameState, round: number, step: Step): void {
   const config = roundConfig(game, round);
@@ -235,15 +323,18 @@ function roundPrompts(
         text: drawPrompt(s, game),
         authorIds: pair,
         truth: null,
+        ownerId: null,
       }));
     case 'LIAR':
-      // Everyone writes a fake for every question.
+      // Everyone writes a fake for every question, except for their own fact.
       return Array.from({ length: config.questions ?? 1 }, () => {
         const card = drawTrivia(s, game);
+        const ownerId = game.facts?.find((f) => f.id === card.id)?.ownerId ?? null;
         return {
           id: step.rng.id(),
           text: card.question,
-          authorIds: playerIds,
+          authorIds: playerIds.filter((id) => id !== ownerId),
+          ownerId,
           truth: {
             answer: card.answer,
             alternates: card.alternates,
@@ -252,7 +343,15 @@ function roundPrompts(
         };
       });
     case 'FINAL':
-      return [{ id: step.rng.id(), text: drawPrompt(s, game), authorIds: playerIds, truth: null }];
+      return [
+        {
+          id: step.rng.id(),
+          text: drawPrompt(s, game),
+          authorIds: playerIds,
+          truth: null,
+          ownerId: null,
+        },
+      ];
   }
 }
 
@@ -306,6 +405,7 @@ function endAnswering(s: RoomState, game: GameState, step: Step): void {
       {
         promptId: prompt.id,
         prompt: prompt.text,
+        ownerId: null,
         answers: step.rng.shuffle(answers),
         voterIds:
           kind === 'PAIRS' ? playerIds.filter((id) => !prompt.authorIds.includes(id)) : playerIds,
@@ -324,6 +424,9 @@ function endAnswering(s: RoomState, game: GameState, step: Step): void {
  * A LIAR question on screen: every player's fake (identical fakes merged into
  * one card with several authors), the AI's fake, and the truth, shuffled.
  * Everyone votes for what they believe is real.
+ *
+ * «عن الشلّة»: the owner's lie stands in for the AI's fake, as a player's card
+ * of theirs (so they earn from everyone it fools), and the owner doesn't vote.
  */
 function liarMatchup(
   game: GameState,
@@ -333,6 +436,15 @@ function liarMatchup(
   step: Step,
 ): MatchupState {
   const fakes = new Map<string, MatchupAnswer>();
+  const owner = prompt.ownerId;
+  if (owner) {
+    fakes.set(answerKey(truth.decoy), {
+      id: step.rng.id(),
+      authorIds: [owner],
+      kind: 'PLAYER',
+      text: truth.decoy,
+    });
+  }
   for (const authorId of prompt.authorIds) {
     const text = submissionOf(game, authorId, prompt.id);
     if (text === null) continue;
@@ -352,8 +464,9 @@ function liarMatchup(
   return {
     promptId: prompt.id,
     prompt: prompt.text,
+    ownerId: owner,
     answers: step.rng.shuffle(answers),
-    voterIds: playerIds,
+    voterIds: playerIds.filter((id) => id !== owner),
     votes: {},
     result: null,
   };
@@ -477,7 +590,8 @@ function drawPrompt(s: RoomState, game: GameState): string {
 function drawTrivia(s: RoomState, game: GameState) {
   const card = game.triviaDeck[game.triviaIndex % game.triviaDeck.length]!;
   game.triviaIndex++;
-  markAsked(s, game.triviaPackId, card.id);
+  // The players' own facts are one-offs: nothing to remember.
+  if (!game.facts) markAsked(s, game.triviaPackId, card.id);
   return card;
 }
 

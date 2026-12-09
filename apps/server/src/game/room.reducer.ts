@@ -37,6 +37,7 @@ export function createRoom(input: CreateRoomInput, ctx: RoomContext): RoomState 
     hostSocketId: input.hostSocketId,
     deadline: null,
     mode: 'PARTY',
+    liarSource: 'BUILTIN',
     game: null,
     mafia: null,
     theme: 'random',
@@ -154,11 +155,21 @@ export function reduce(state: RoomState, event: RoomEvent, ctx: RoomContext): Re
       return done({ ...state, mode: event.mode }, ctx);
     }
 
+    case 'LIAR_SOURCE_SELECTED': {
+      if (!isHostOrVip(state, event.actor)) {
+        return err('NOT_ALLOWED', 'Only the host or VIP can pick the questions');
+      }
+      if (state.phase !== 'LOBBY') return err('WRONG_PHASE', 'Pick the questions in the lobby');
+      if (state.liarSource === event.source) return unchanged(state);
+      return done({ ...state, liarSource: event.source }, ctx);
+    }
+
     // The games themselves live in flow.ts (party) and mafia.ts. Both work on a
     // private copy (see there).
     case 'GAME_STARTED':
     case 'GAME_RESTARTED':
     case 'ANSWER_SUBMITTED':
+    case 'FACT_SUBMITTED':
     case 'VOTE_CAST':
       return applyOnCopy(state, ctx, (draft) => applyGameEvent(draft, event, ctx));
 
@@ -204,6 +215,7 @@ function err(code: GameError['code'], message: string): ReduceResult {
 /** Copy-on-write wrapper around the games' "is everyone we wait for done?" checks. */
 function settle(state: RoomState, ctx: RoomContext): RoomState {
   const waits =
+    state.phase === 'FACT_WRITING' ||
     state.phase === 'ANSWERING' ||
     state.phase === 'VOTING' ||
     state.phase === 'MAFIA_ROLES' ||

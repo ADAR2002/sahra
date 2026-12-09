@@ -1,4 +1,4 @@
-import type { GameMode } from '@sahra/shared';
+import type { GameMode, LiarSource } from '@sahra/shared';
 
 /** «كيف منلعب؟»: the whole game in three cards (party: one per round). */
 const ROUNDS = [
@@ -37,6 +37,25 @@ const LIAR_STEPS = [
   },
 ] as const;
 
+/** «مين الكذّاب؟ عن الشلّة»: the players write the questions. */
+const GROUP_STEPS = [
+  {
+    emoji: '🤫',
+    title: 'معلومة عنك',
+    text: 'اكتب شي غريب بس حقيقي عن حالك، نقّي الكلمة اللي بدك تخبّيها، واكتب كذبة إلها.',
+  },
+  {
+    emoji: '🤥',
+    title: 'اكذبوا عن بعض',
+    text: 'كل سؤال عن واحد منكن: الباقيين بيكتبوا كذبات، وبعدين بيدوّروا عالجواب الصح.',
+  },
+  {
+    emoji: '🏆',
+    title: 'النقاط',
+    text: 'الصح بيجيب نقاط، وكل واحد بينخدع بكذبتك بيجيبلك كمان، حتى بسؤالك إنت!',
+  },
+] as const;
+
 const MAFIA_STEPS = [
   {
     emoji: '🤫',
@@ -60,17 +79,23 @@ const STEPS: Record<GameMode, readonly { emoji: string; title: string; text: str
   LIAR: LIAR_STEPS,
   MAFIA: MAFIA_STEPS,
 };
-const stepsFor = (mode: GameMode) => STEPS[mode];
+const stepsFor = (mode: GameMode, liarSource: LiarSource) =>
+  mode === 'LIAR' && liarSource === 'GROUP' ? GROUP_STEPS : STEPS[mode];
+
+interface HowToPlayProps {
+  mode?: GameMode;
+  liarSource?: LiarSource;
+}
 
 /** Host lobby: three cards in a row. */
-export function HowToPlayCards({ mode = 'PARTY' }: { mode?: GameMode }) {
+export function HowToPlayCards({ mode = 'PARTY', liarSource = 'BUILTIN' }: HowToPlayProps) {
   return (
     <section aria-labelledby="how-to-play" className="flex flex-col gap-3">
       <h2 id="how-to-play" className="text-2xl font-bold">
         كيف منلعب؟
       </h2>
       <ol className="grid gap-4 md:grid-cols-3">
-        {stepsFor(mode).map((r, i) => (
+        {stepsFor(mode, liarSource).map((r, i) => (
           <li key={r.title} className="flex gap-3 rounded-2xl bg-indigo-900/40 p-4">
             <span className="text-4xl" aria-hidden="true">
               {r.emoji}
@@ -89,12 +114,12 @@ export function HowToPlayCards({ mode = 'PARTY' }: { mode?: GameMode }) {
 }
 
 /** Phone lobby: folded away until tapped (native <details>, no state). */
-export function HowToPlayDetails({ mode = 'PARTY' }: { mode?: GameMode }) {
+export function HowToPlayDetails({ mode = 'PARTY', liarSource = 'BUILTIN' }: HowToPlayProps) {
   return (
     <details className="w-full rounded-2xl bg-indigo-900/50 px-4 py-3">
       <summary className="cursor-pointer py-1 text-lg font-bold">كيف منلعب؟ 🤔</summary>
       <ol className="mt-3 flex flex-col gap-3">
-        {stepsFor(mode).map((r) => (
+        {stepsFor(mode, liarSource).map((r) => (
           <li key={r.title} className="flex gap-3">
             <span className="text-3xl" aria-hidden="true">
               {r.emoji}

@@ -24,6 +24,23 @@ export const LIAR_ROUNDS: readonly RoundConfig[] = [
   { kind: 'LIAR', multiplier: 3, questions: 1 },
 ];
 
+/**
+ * «عن الشلّة»: one question per fact. The last one alone is worth ×3; the rest
+ * are split over a ×1 round and a ×2 round (the first gets the odd one). Empty
+ * rounds are dropped, so 2 facts play ×1 then ×3.
+ */
+export function groupRounds(facts: number): RoundConfig[] {
+  if (facts <= 0) return [];
+  const rest = facts - 1;
+  const first = Math.ceil(rest / 2);
+  const rounds: RoundConfig[] = [
+    { kind: 'LIAR', multiplier: 1, questions: first },
+    { kind: 'LIAR', multiplier: 2, questions: rest - first },
+    { kind: 'LIAR', multiplier: 3, questions: 1 },
+  ];
+  return rounds.filter((r) => (r.questions ?? 0) > 0);
+}
+
 export function roundsFor(mode: RoundsMode): readonly RoundConfig[] {
   return mode === 'LIAR' ? LIAR_ROUNDS : PARTY_ROUNDS;
 }

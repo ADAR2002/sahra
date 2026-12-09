@@ -42,6 +42,7 @@ function room(phase: RoomView['phase'], mafia: Partial<MafiaView> = {}): RoomVie
     deadline: Date.now() + 30_000,
     theme: 'random',
     mode: 'MAFIA',
+    liarSource: 'BUILTIN',
     game: null,
     mafia: {
       night: 1,
@@ -61,6 +62,7 @@ function room(phase: RoomView['phase'], mafia: Partial<MafiaView> = {}): RoomVie
 function me(mafia: Partial<MafiaMeView>): MeView {
   return {
     playerId: 'a',
+    phase: 'MAFIA_NIGHT',
     prompts: [],
     voting: null,
     mafia: {

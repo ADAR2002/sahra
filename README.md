@@ -3,7 +3,9 @@
 An Arabic (Syrian dialect), AI-powered party game for gatherings. One shared screen shows the game;
 everyone plays from their phone's browser. No installs, no accounts.
 
-> Status: **Phase 8: «مين الكذّاب؟» as a game of its own.** The lobby offers three games: the
+> Status: **Phase 9: free without AI.** Built-in content per theme, no repeats, and «مين الكذّاب؟
+> عن الشلّة» where the players write the questions about themselves (see
+> [Playing for free](#playing-for-free-the-built-in-content)). The lobby offers three games: the
 > party game below, the trivia bluff game on its own (see
 > [«مين الكذّاب؟» mode](#مين-الكذّاب-mode)), or a social-deduction game with secret roles (see
 > [«مافيا الحارة»](#مافيا-الحارة-the-second-mode)). The party game: 3 rounds (a pair round ×1,
@@ -218,6 +220,26 @@ rules and points (see above); only the list of rounds changes (`roundsFor(mode)`
   (`askedContent`, see above). A new game deals the unasked questions first, so the 80 built-in
   questions last eleven games before one comes back.
 - No prompt pack is played, so the theme picker is hidden and the screen names the trivia pack.
+  In its place the lobby asks «منين الأسئلة؟»: 📚 built-in questions or 👥 «عن الشلّة».
+
+### «عن الشلّة»: the players write the questions
+
+```
+LOBBY → FACT_WRITING → ROUND_INTRO → ANSWERING → (VOTING → MATCHUP_REVEAL)×N → … → GAME_OVER
+```
+
+- **Writing (2 minutes, `factWritingMs`):** each phone writes a strange-but-true fact about
+  themselves, taps the word to hide (or types it), and writes one lie for it. A live preview shows
+  the question as the others will see it, made by `blankFact()` from `@sahra/shared`, the same
+  function the server checks with. All three parts go through the word filter.
+- **One question per fact, shuffled.** The last one is worth ×3 alone, the rest are split over a ×1
+  and a ×2 round (`groupRounds(n)` in `rules.ts`): 3 facts play 1/1/1, 8 play 4/3/1.
+- **The owner sits their own question out:** they write no lie for it and don't vote on it. Their
+  lie replaces the built-in fake, as a card of theirs: they earn 100×round for every player it
+  fools. The screens say whose fact it is («معلومة عن …»), but not before it's played.
+- **Missing facts:** whoever didn't write one in time just has no question about them. If nobody
+  wrote any, the game plays the built-in questions instead. The players' facts are one-offs, so the
+  no-repeats memory doesn't keep them.
 
 ## «مافيا الحارة» (the second mode)
 

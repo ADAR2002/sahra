@@ -20,6 +20,7 @@ export function ranked(players: PlayerView[]): { player: PlayerView; rank: numbe
 }
 
 const LIAR_HINT = 'معلومة غريبة بس حقيقية: اكتبوا جواب كذّاب بينصدّق، وبعدين دوّروا عالجواب الصح';
+const GROUP_HINT = 'كل سؤال عن واحد منكن: اكتبوا كذبة بتنصدّق عنو، وبعدين دوّروا عالصح';
 
 const isLastRound = (game: GameView) => game.round === game.roundCount;
 
@@ -40,7 +41,7 @@ export function roundTitle(game: GameView, mode: GameMode): string {
 
 export function roundHint(game: GameView, mode: GameMode): string {
   if (mode === 'LIAR') {
-    if (game.round === 1) return LIAR_HINT;
+    if (game.round === 1) return game.groupFacts ? GROUP_HINT : LIAR_HINT;
     return isLastRound(game)
       ? `سؤال واحد بس، والنقاط ×${game.multiplier}!`
       : `نفس اللعبة، بس النقاط صارت ×${game.multiplier}`;

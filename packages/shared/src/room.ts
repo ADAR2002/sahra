@@ -1,4 +1,5 @@
 import type { PackSource, ThemeChoice } from './content.js';
+import type { LiarSource } from './facts.js';
 import type { MafiaMeView, MafiaView } from './mafia.js';
 import type { GameMode } from './modes.js';
 
@@ -17,12 +18,15 @@ export const ANSWER_MAX_LENGTH = 60;
  * Party («سهرة الضحك») and «مين الكذّاب؟» (same phases, different rounds):
  *   LOBBY → ROUND_INTRO → ANSWERING → (VOTING → MATCHUP_REVEAL)×N → ROUND_RESULTS
  *         → next ROUND_INTRO … → GAME_OVER → (play again) LOBBY
+ * «مين الكذّاب؟ عن الشلّة» first lets everyone write a fact about themselves:
+ *   LOBBY → FACT_WRITING → ROUND_INTRO → … (as above)
  * Mafia («مافيا الحارة»):
  *   LOBBY → MAFIA_ROLES → (MAFIA_NIGHT → MAFIA_DAWN → MAFIA_DISCUSSION → MAFIA_VOTE
  *         → MAFIA_VERDICT)… → GAME_OVER (whenever a side has won) → LOBBY
  */
 export type RoomPhase =
   | 'LOBBY'
+  | 'FACT_WRITING'
   | 'ROUND_INTRO'
   | 'ANSWERING'
   | 'VOTING'
@@ -75,6 +79,8 @@ export interface RoomView {
   theme: ThemeChoice;
   /** Which game the room plays (picked in the lobby). */
   mode: GameMode;
+  /** «مين الكذّاب؟»: built-in facts, or the players' own («عن الشلّة»). */
+  liarSource: LiarSource;
   /** Party mode: null in the lobby. */
   game: GameView | null;
   /** Mafia mode: null in the lobby. */
@@ -84,13 +90,15 @@ export interface RoomView {
 export interface GameView {
   /** The prompt pack this game plays with. */
   pack: { title: string; source: PackSource };
-  /** 1-based. */
+  /** «عن الشلّة»: the questions are the players' own facts (false if it fell back to built-in ones). */
+  groupFacts: boolean;
+  /** 1-based. 0 while the players write their facts (FACT_WRITING), when roundCount is 0 too. */
   round: number;
   roundCount: number;
   roundKind: RoundKind;
   /** Points multiplier for this round (×1, ×2, ×3). */
   multiplier: number;
-  /** ANSWERING: players who have answered all their prompts. */
+  /** ANSWERING: players who have answered all their prompts. FACT_WRITING: who wrote their fact. */
   answeredPlayerIds: string[];
   /** VOTING / MATCHUP_REVEAL: the prompt on screen. */
   matchup: MatchupView | null;
@@ -103,6 +111,8 @@ export interface GameView {
 
 export interface MatchupView {
   prompt: string;
+  /** «عن الشلّة»: the player this fact is about (they wrote it). Null for built-in questions. */
+  aboutPlayerId: string | null;
   /** Shuffled, so screen position doesn't give away who wrote what. */
   answers: AnswerView[];
   /** Who has voted (not for what) so the screen can show progress. */
@@ -144,8 +154,19 @@ export interface MatchupResultView {
 /** Private, per player: sent only to that player's socket. */
 export interface MeView {
   playerId: string;
+  /**
+   * The phase this view was built for. room:state can arrive first: until the
+   * two match, an empty `prompts` means "not here yet", not "nothing for you".
+   */
+  phase: RoomPhase;
   /** ANSWERING: the prompts this player must answer (empty otherwise). */
-  prompts: { promptId: string; text: string; answer: string | null }[];
+  prompts: {
+    promptId: string;
+    text: string;
+    answer: string | null;
+    /** «عن الشلّة»: whose fact this is. */
+    aboutPlayerId: string | null;
+  }[];
   /** VOTING: what this player may do. Null outside VOTING. */
   voting: {
     canVote: boolean;

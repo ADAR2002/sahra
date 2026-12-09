@@ -26,6 +26,18 @@ export function HostGame({ room }: { room: RoomView }) {
   if (!game) return null;
 
   switch (room.phase) {
+    case 'FACT_WRITING':
+      return (
+        <Stage>
+          <Countdown deadline={room.deadline} tick />
+          <h1 className="text-6xl font-extrabold">كل واحد يكتب شي غريب عن حالو! 🤫</h1>
+          <p className="text-3xl text-indigo-200">
+            شي حقيقي بس ما حدا بيصدّقو… وبعدين منشوف مين بيعرف رفقاتو منيح
+          </p>
+          <PlayersDone room={room} doneIds={game.answeredPlayerIds} />
+        </Stage>
+      );
+
     case 'ROUND_INTRO':
       return (
         <Stage>
@@ -47,28 +59,13 @@ export function HostGame({ room }: { room: RoomView }) {
         <Stage>
           <Countdown deadline={room.deadline} tick />
           <h1 className="text-6xl font-extrabold">
-            {game.roundKind === 'LIAR' ? 'اكتبوا كذباتكن عالموبايل! 🤥' : 'جاوبوا عموبايلاتكن! 📱'}
+            {game.groupFacts
+              ? 'اكتبوا كذبات عن رفقاتكن! 🤥'
+              : game.roundKind === 'LIAR'
+                ? 'اكتبوا كذباتكن عالموبايل! 🤥'
+                : 'جاوبوا عموبايلاتكن! 📱'}
           </h1>
-          <ul className="flex flex-wrap justify-center gap-8">
-            {room.players.map((p) => {
-              const answered = game.answeredPlayerIds.includes(p.id);
-              return (
-                <li key={p.id} className="flex flex-col items-center gap-2">
-                  <div className="relative">
-                    <PlayerAvatar player={p} size="lg" />
-                    {answered && (
-                      <span className="absolute -end-2 -bottom-2 grid size-10 place-items-center rounded-full bg-emerald-500 text-2xl">
-                        ✓
-                      </span>
-                    )}
-                  </div>
-                  <span className={`text-xl font-bold ${answered ? '' : 'text-indigo-300'}`}>
-                    {p.nickname}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+          <PlayersDone room={room} doneIds={game.answeredPlayerIds} />
         </Stage>
       );
 
@@ -123,6 +120,7 @@ function MatchupScreen({
     )
     .map((a) => a.id);
   const totalVotes = matchup.answers.reduce((n, a) => n + (a.reveal?.voterIds.length ?? 0), 0);
+  const about = matchup.aboutPlayerId ? playerById(room, matchup.aboutPlayerId) : undefined;
 
   return (
     <main className="flex min-h-full flex-col gap-8 p-10">
@@ -131,6 +129,12 @@ function MatchupScreen({
         {!revealed && <Countdown deadline={room.deadline} size="sm" tick />}
       </header>
 
+      {about && (
+        <p className="flex items-center justify-center gap-3 text-3xl font-bold text-amber-300">
+          <PlayerAvatar player={about} size="sm" />
+          معلومة عن «{about.nickname}»
+        </p>
+      )}
       <PromptText text={matchup.prompt} className="text-center text-5xl" />
 
       <ul
@@ -180,6 +184,32 @@ function MatchupScreen({
         )}
       </footer>
     </main>
+  );
+}
+
+/** Everyone's avatar, ticked once they've sent what this phase asks for. */
+function PlayersDone({ room, doneIds }: { room: RoomView; doneIds: string[] }) {
+  return (
+    <ul className="flex flex-wrap justify-center gap-8">
+      {room.players.map((p) => {
+        const done = doneIds.includes(p.id);
+        return (
+          <li key={p.id} className="flex flex-col items-center gap-2">
+            <div className="relative">
+              <PlayerAvatar player={p} size="lg" />
+              {done && (
+                <span className="absolute -end-2 -bottom-2 grid size-10 place-items-center rounded-full bg-emerald-500 text-2xl">
+                  ✓
+                </span>
+              )}
+            </div>
+            <span className={`text-xl font-bold ${done ? '' : 'text-indigo-300'}`}>
+              {p.nickname}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

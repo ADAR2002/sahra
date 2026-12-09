@@ -5,6 +5,7 @@ import { ConnectionBadge } from '../components/ConnectionBadge';
 import { HostGame } from '../components/game/HostGame';
 import { HowToPlayCards } from '../components/HowToPlay';
 import { HostMafia } from '../components/mafia/HostMafia';
+import { LiarSourcePicker } from '../components/LiarSourcePicker';
 import { ModePicker } from '../components/ModePicker';
 import { useHostSounds } from '../components/game/host-sounds';
 import { PlayerAvatar } from '../components/PlayerAvatar';
@@ -101,6 +102,7 @@ function HostLobby({ room }: { room: RoomView }) {
         <footer className="mt-auto flex flex-col items-center gap-3">
           <ModePicker current={room.mode} />
           {room.mode === 'PARTY' && <ThemePicker current={room.theme} />}
+          {room.mode === 'LIAR' && <LiarSourcePicker current={room.liarSource} />}
           <button
             type="button"
             disabled={!canStart}
@@ -123,7 +125,7 @@ function HostLobby({ room }: { room: RoomView }) {
       </section>
 
       <div className="lg:col-span-2">
-        <HowToPlayCards mode={room.mode} />
+        <HowToPlayCards mode={room.mode} liarSource={room.liarSource} />
       </div>
     </main>
   );

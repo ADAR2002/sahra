@@ -1,4 +1,4 @@
-import type { Ack, AckErrorCode, GameMode, ThemeChoice } from '@sahra/shared';
+import type { Ack, AckErrorCode, GameMode, LiarSource, ThemeChoice } from '@sahra/shared';
 import { setRoom } from './room-store';
 import { hostSession, type PlayerSession, playerSession } from './session';
 import { request } from './socket';
@@ -88,6 +88,10 @@ export const castVote = (answerId: string) => request('vote:cast', { answerId })
 export const kickPlayer = (playerId: string) => request('room:kick', { playerId });
 export const selectTheme = (theme: ThemeChoice) => request('room:theme', { theme });
 export const selectMode = (mode: GameMode) => request('room:mode', { mode });
+export const selectLiarSource = (source: LiarSource) => request('room:liar-source', { source });
+/** «عن الشلّة»: the whole true sentence, the part of it to hide, and this player's lie for it. */
+export const submitFact = (text: string, hidden: string, fake: string) =>
+  request('fact:submit', { text, hidden, fake });
 
 // «مافيا الحارة»
 export const mafiaReady = () => request('mafia:ready', {});

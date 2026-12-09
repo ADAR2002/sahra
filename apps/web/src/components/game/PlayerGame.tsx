@@ -4,6 +4,7 @@ import { useBuzz } from '../../hooks/useDevice';
 import { errorMessage } from '../../lib/errors';
 import { castVote, restartGame, submitAnswer } from '../../lib/room-actions';
 import { Countdown } from '../Countdown';
+import { FactForm } from './FactForm';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { PromptText } from '../PromptText';
 import { MEDALS, myRevealPoints, ranked, roundHint, roundTitle } from './game-utils';
@@ -23,6 +24,7 @@ export function PlayerGame({
   // Ignore a private view left over from another seat (e.g. a tab that switched seats).
   const mine = me?.playerId === meId ? me : null;
   const needsYou =
+    (room.phase === 'FACT_WRITING' && !(game?.answeredPlayerIds.includes(meId) ?? true)) ||
     (room.phase === 'ANSWERING' && (mine?.prompts.some((p) => p.answer === null) ?? false)) ||
     (room.phase === 'VOTING' && !!mine?.voting?.canVote && !mine.voting.myVote);
   useBuzz(needsYou);
@@ -44,7 +46,26 @@ export function PlayerGame({
 
 function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId: string }) {
   const game = room.game!;
+  const nameOf = (id: string | null) => room.players.find((p) => p.id === id)?.nickname ?? '';
   switch (room.phase) {
+    case 'FACT_WRITING':
+      if (game.answeredPlayerIds.includes(meId)) {
+        return (
+          <>
+            <Message emoji="🤫" title="تمام! وصلت معلومتك">
+              ناطرين الباقيين يكتبوا تبعهن…
+            </Message>
+            <Countdown deadline={room.deadline} size="sm" />
+          </>
+        );
+      }
+      return (
+        <>
+          <Countdown deadline={room.deadline} size="sm" />
+          <FactForm />
+        </>
+      );
+
     case 'ROUND_INTRO':
       return (
         <Message
@@ -57,9 +78,19 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
       );
 
     case 'ANSWERING': {
-      // Everyone gets at least one prompt in every round. None yet means the
-      // room snapshot beat our private one here: wait, don't say "all sent".
-      if (!me || me.prompts.length === 0) return <Message emoji="⏳" title="لحظة…" />;
+      // The room snapshot can beat our private one here: wait for it.
+      if (!me || me.phase !== 'ANSWERING') return <Message emoji="⏳" title="لحظة…" />;
+      // «عن الشلّة»: every question this round is about me, so nothing to write.
+      if (me.prompts.length === 0) {
+        return (
+          <>
+            <Message emoji="😏" title="هالسؤال عنك!">
+              الباقيين عم يكتبوا كذبات عنك… شوف مين رح يصدّق كذبتك
+            </Message>
+            <Countdown deadline={room.deadline} size="sm" />
+          </>
+        );
+      }
       const index = me.prompts.findIndex((p) => p.answer === null);
       const prompt = me.prompts[index];
       if (!prompt) {
@@ -80,6 +111,11 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
               سؤال {index + 1} من {me.prompts.length}
             </p>
           )}
+          {prompt.aboutPlayerId && (
+            <p className="text-xl font-bold text-amber-300">
+              معلومة عن «{nameOf(prompt.aboutPlayerId)}» 👀
+            </p>
+          )}
           {/* key: a fresh form (empty text) for each prompt */}
           <AnswerForm
             key={prompt.promptId}
@@ -95,6 +131,13 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
       const voting = me?.voting;
       const matchup = room.game?.matchup;
       if (!voting || !matchup) return <Message emoji="📺" title="اطّلع عالشاشة" />;
+      if (!voting.canVote && matchup.aboutPlayerId === meId) {
+        return (
+          <Message emoji="😏" title="هاد السؤال عنك!">
+            ما بتصوّت عليه… تفرّج مين رح يصدّق كذبتك
+          </Message>
+        );
+      }
       if (!voting.canVote) {
         return (
           <Message emoji="🙈" title="هاد سؤالك!">
@@ -108,6 +151,7 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
           <Countdown deadline={room.deadline} size="sm" />
           <VoteButtons
             liar={game.roundKind === 'LIAR'}
+            about={matchup.aboutPlayerId && nameOf(matchup.aboutPlayerId)}
             prompt={matchup.prompt}
             options={matchup.answers.filter((a) => a.text !== null && a.id !== voting.myAnswerId)}
           />
@@ -218,8 +262,11 @@ function VoteButtons({
   prompt,
   options,
   liar,
+  about,
 }: {
   liar: boolean;
+  /** «عن الشلّة»: whose fact this is. */
+  about?: string | null;
   prompt: string;
   options: { id: string; text: string | null }[];
 }) {
@@ -235,6 +282,7 @@ function VoteButtons({
 
   return (
     <div className="flex w-full flex-col gap-4">
+      {about && <p className="text-center font-bold text-amber-300">معلومة عن «{about}»</p>}
       <PromptText text={prompt} className="text-center text-lg text-indigo-200" />
       <p className="text-center text-2xl font-extrabold">
         {liar ? 'وين الجواب الصح؟ 🕵️' : 'شو الأهضم؟'}

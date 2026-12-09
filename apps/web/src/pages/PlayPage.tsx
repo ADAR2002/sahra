@@ -12,6 +12,7 @@ import { ConnectionBadge } from '../components/ConnectionBadge';
 import { PlayerGame } from '../components/game/PlayerGame';
 import { HowToPlayDetails } from '../components/HowToPlay';
 import { PlayerMafia } from '../components/mafia/PlayerMafia';
+import { liarSourceLabel } from '../components/LiarSourcePicker';
 import { modeLabel } from '../components/ModePicker';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { themeLabel } from '../components/ThemePicker';
@@ -204,9 +205,11 @@ function PlayerLobby({ room, meId }: { room: RoomView; meId: string }) {
       <p className="text-indigo-200">
         {room.mode === 'PARTY'
           ? `موضوع السهرة: ${themeLabel(room.theme)}`
-          : `منلعب: ${modeLabel(room.mode)}`}
+          : room.mode === 'LIAR'
+            ? `منلعب: ${modeLabel(room.mode)} · ${liarSourceLabel(room.liarSource)}`
+            : `منلعب: ${modeLabel(room.mode)}`}
       </p>
-      <HowToPlayDetails mode={room.mode} />
+      <HowToPlayDetails mode={room.mode} liarSource={room.liarSource} />
 
       {me.isVip ? (
         <div className="flex w-full flex-col items-center gap-2">

@@ -26,7 +26,9 @@ export type AckErrorCode =
   | 'ALREADY_SUBMITTED'
   | 'ANSWER_BLOCKED'
   /** LIAR round: the "fake" a player wrote is actually the real answer. */
-  | 'ANSWER_IS_TRUE';
+  | 'ANSWER_IS_TRUE'
+  /** «عن الشلّة»: the hidden part isn't in the fact, or nothing else is left of it. */
+  | 'FACT_INVALID';
 
 export const ok = <T>(data: T): Ack<T> => ({ ok: true, data });
 

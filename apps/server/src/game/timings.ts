@@ -7,6 +7,8 @@ export interface Timings {
   /** LIAR: write a fake for each of the round's questions: a base, plus this much per question. */
   liarAnsweringBaseMs: number;
   liarAnsweringPerQuestionMs: number;
+  /** «عن الشلّة»: everyone writes a fact about themselves, the part to hide, and a lie. */
+  factWritingMs: number;
   votingMs: number;
   revealMs: number;
   /** LIAR reveals more: every fake, who fell for it, then the truth. */
@@ -29,6 +31,7 @@ export const DEFAULT_TIMINGS: Timings = {
   // 1 question: 30s, 2: 45s, 3: 60s.
   liarAnsweringBaseMs: 15_000,
   liarAnsweringPerQuestionMs: 15_000,
+  factWritingMs: 120_000,
   votingMs: 20_000,
   revealMs: 6_000,
   liarRevealMs: 10_000,

@@ -14,6 +14,7 @@ import {
   answerSubmitPayloadSchema,
   type CreateRoomResult,
   emptyPayloadSchema,
+  factSubmitPayloadSchema,
   fail,
   hostRejoinPayloadSchema,
   type JoinRoomResult,
@@ -25,6 +26,7 @@ import {
   pingPayloadSchema,
   playerRejoinPayloadSchema,
   type PongPayload,
+  roomLiarSourcePayloadSchema,
   roomModePayloadSchema,
   roomThemePayloadSchema,
   type RoomView,
@@ -247,6 +249,26 @@ export class GameGateway
     });
   }
 
+  @SubscribeMessage(clientEvent('fact:submit'))
+  submitFact(@ConnectedSocket() socket: AppSocket, @MessageBody() body: unknown): Promise<Ack> {
+    return this.handle(async () => {
+      const { text, hidden, fake } = parsePayload(factSubmitPayloadSchema, body);
+      const session = this.requirePlayer(socket);
+      // All of it ends up on the TV (the sentence, the answer, the lie).
+      if (![text, hidden, fake].every((part) => this.moderation.isAnswerAllowed(part))) {
+        throw new IntentError('ANSWER_BLOCKED', 'Fact blocked by the word filter');
+      }
+      await this.run(session.roomCode, {
+        type: 'FACT_SUBMITTED',
+        playerId: session.playerId,
+        text,
+        hidden,
+        fake,
+      });
+      return null;
+    });
+  }
+
   @SubscribeMessage(clientEvent('vote:cast'))
   castVote(@ConnectedSocket() socket: AppSocket, @MessageBody() body: unknown): Promise<Ack> {
     return this.handle(async () => {
@@ -326,9 +348,11 @@ export class GameGateway
       this.logger.log(
         !game
           ? `room ${session.roomCode} started Mafia with ${result.state.players.length} players`
-          : result.state.mode === 'LIAR'
-            ? `room ${session.roomCode} started «مين الكذّاب؟» with ${game.triviaSource} trivia "${game.triviaTitle}"`
-            : `room ${session.roomCode} started with ${game.packSource} pack "${game.packTitle}"`,
+          : game.facts
+            ? `room ${session.roomCode} started «مين الكذّاب؟» «عن الشلّة»: writing facts`
+            : result.state.mode === 'LIAR'
+              ? `room ${session.roomCode} started «مين الكذّاب؟» with ${game.triviaSource} trivia "${game.triviaTitle}"`
+              : `room ${session.roomCode} started with ${game.packSource} pack "${game.packTitle}"`,
       );
       return null;
     });
@@ -352,6 +376,23 @@ export class GameGateway
       const { mode } = parsePayload(roomModePayloadSchema, body);
       const session = this.requireSession(socket);
       await this.run(session.roomCode, { type: 'MODE_SELECTED', actor: actorOf(session), mode });
+      return null;
+    });
+  }
+
+  @SubscribeMessage(clientEvent('room:liar-source'))
+  selectLiarSource(
+    @ConnectedSocket() socket: AppSocket,
+    @MessageBody() body: unknown,
+  ): Promise<Ack> {
+    return this.handle(async () => {
+      const { source } = parsePayload(roomLiarSourcePayloadSchema, body);
+      const session = this.requireSession(socket);
+      await this.run(session.roomCode, {
+        type: 'LIAR_SOURCE_SELECTED',
+        actor: actorOf(session),
+        source,
+      });
       return null;
     });
   }

@@ -1,6 +1,7 @@
 import type {
   DawnOutcome,
   GameMode,
+  LiarSource,
   MafiaRole,
   MafiaTeam,
   RoomPhase,
@@ -21,9 +22,10 @@ import type { Timings } from './timings.js';
  *  4 = Phase 4: LIAR round, trivia deck, answers with several authors.
  *  5 = Mafia: mode, mafia.
  *  6 = «مين الكذّاب؟» mode: the game's rounds, trivia title, askedTrivia.
- *  7 = askedTrivia → askedContent (prompts too).)
+ *  7 = askedTrivia → askedContent (prompts too).
+ *  8 = «عن الشلّة»: liarSource, the players' facts, questions about a player.)
  */
-export const ROOM_SCHEMA = 7;
+export const ROOM_SCHEMA = 8;
 
 /**
  * Server-side truth about a room. This is what lives in Redis.
@@ -44,6 +46,8 @@ export interface RoomState {
   deadline: number | null;
   /** Which game the room plays: picked in the lobby. */
   mode: GameMode;
+  /** «مين الكذّاب؟»: built-in facts, or the players' own («عن الشلّة»). */
+  liarSource: LiarSource;
   /** The game of the round-based modes (party, «مين الكذّاب؟»). Null in the lobby. */
   game: GameState | null;
   /** Mafia mode's game. Null in the lobby. */
@@ -87,9 +91,17 @@ export interface GameState {
   triviaSource: PackSource;
   triviaDeck: TriviaCard[];
   triviaIndex: number;
-  /** This game's rounds, fixed at the start (they depend on the mode). */
+  /**
+   * «عن الشلّة»: the facts players wrote, in the order they came in. Null when
+   * the game plays built-in questions (or nobody wrote one in time).
+   */
+  facts: PlayerFact[] | null;
+  /**
+   * This game's rounds, fixed at the start (they depend on the mode). «عن الشلّة»:
+   * empty until the facts are in, then sized to how many there are.
+   */
   rounds: RoundConfig[];
-  /** 1-based. */
+  /** 1-based. 0 while the players write their facts. */
   round: number;
   /** This round's prompts and who must answer each. */
   prompts: RoundPrompt[];
@@ -101,12 +113,29 @@ export interface GameState {
   roundPoints: Record<string, number>;
 }
 
+/** «عن الشلّة»: one player's true fact, already blanked. Secret until it's played. */
+export interface PlayerFact {
+  id: string;
+  ownerId: string;
+  /** The sentence with the hidden part swapped for the blank. */
+  question: string;
+  /** The hidden part: the real answer. */
+  answer: string;
+  /** The owner's lie, which takes the built-in fake's place. */
+  fake: string;
+}
+
 export interface RoundPrompt {
   id: string;
   text: string;
   authorIds: string[];
-  /** LIAR round only: the real answer and the AI's fake. Never sent to clients before the reveal. */
+  /**
+   * LIAR round only: the real answer and the fake that isn't a player's. Never
+   * sent to clients before the reveal. «عن الشلّة»: the fake is the owner's lie.
+   */
   truth: { answer: string; alternates: string[]; decoy: string } | null;
+  /** «عن الشلّة»: whose fact this is. They don't write a lie for it or vote on it. */
+  ownerId: string | null;
 }
 
 export interface Submission {
@@ -118,6 +147,8 @@ export interface Submission {
 export interface MatchupState {
   promptId: string;
   prompt: string;
+  /** «عن الشلّة»: whose fact this is (see RoundPrompt). */
+  ownerId: string | null;
   /** Shuffled. PAIRS keeps a missing answer as text: null (shown as "didn't answer"). */
   answers: MatchupAnswer[];
   /** Who may vote. */
@@ -183,12 +214,15 @@ export type RoomEvent =
       trivia: TriviaPack;
     }
   | { type: 'ANSWER_SUBMITTED'; playerId: string; promptId: string; text: string }
+  /** «عن الشلّة»: a player's fact (whole sentence), the part to hide, and their lie for it. */
+  | { type: 'FACT_SUBMITTED'; playerId: string; text: string; hidden: string; fake: string }
   | { type: 'VOTE_CAST'; playerId: string; answerId: string }
   /** A phase timer fired. Ignored unless `deadline` is still the room's current one. */
   | { type: 'DEADLINE_REACHED'; deadline: number }
   | { type: 'GAME_RESTARTED'; actor: Actor }
   | { type: 'THEME_SELECTED'; actor: Actor; theme: ThemeChoice }
   | { type: 'MODE_SELECTED'; actor: Actor; mode: GameMode }
+  | { type: 'LIAR_SOURCE_SELECTED'; actor: Actor; source: LiarSource }
   /** Mafia: deal the roles (the shell rolls the seed, like GAME_STARTED). */
   | { type: 'MAFIA_STARTED'; actor: Actor; seed: number }
   | { type: 'MAFIA_READY'; playerId: string }

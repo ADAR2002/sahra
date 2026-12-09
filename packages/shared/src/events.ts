@@ -1,5 +1,6 @@
 import type { Ack } from './ack.js';
 import type { CommentaryLine } from './commentary.js';
+import type { FactSubmitPayload, RoomLiarSourcePayload } from './facts.js';
 import type { RoomThemePayload } from './content.js';
 import type { MafiaNightPayload, MafiaVotePayload } from './mafia.js';
 import type { RoomModePayload } from './modes.js';
@@ -49,6 +50,8 @@ export interface ClientToServerEvents {
   'room:leave': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
   'answer:submit': (payload: AnswerSubmitPayload, ack: (res: Ack) => void) => void;
   'vote:cast': (payload: VoteCastPayload, ack: (res: Ack) => void) => void;
+  /** «عن الشلّة»: this player's true fact, the part to hide, and their lie for it. */
+  'fact:submit': (payload: FactSubmitPayload, ack: (res: Ack) => void) => void;
   /** Mafia: "I've seen my role". */
   'mafia:ready': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
   /** Mafia: tonight's pick (kill, protect, ask about, or a villager's guess). */
@@ -62,6 +65,8 @@ export interface ClientToServerEvents {
   'room:theme': (payload: RoomThemePayload, ack: (res: Ack) => void) => void;
   /** Lobby: pick which game to play. */
   'room:mode': (payload: RoomModePayload, ack: (res: Ack) => void) => void;
+  /** Lobby: «مين الكذّاب؟» from the built-in facts or the players' own. */
+  'room:liar-source': (payload: RoomLiarSourcePayload, ack: (res: Ack) => void) => void;
   /** Mafia: end the discussion early and go to the vote. */
   'mafia:skip': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
   /** GAME_OVER → back to the lobby with the same players, scores reset. */

@@ -13,6 +13,7 @@ export type GameErrorCode = Extract<
   | 'WRONG_PHASE'
   | 'ALREADY_SUBMITTED'
   | 'ANSWER_IS_TRUE'
+  | 'FACT_INVALID'
 >;
 
 export interface GameError {

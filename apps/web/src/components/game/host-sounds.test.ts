@@ -34,6 +34,7 @@ const room = (patch: Partial<RoomView>): RoomView => ({
   serverNow: 0,
   deadline: null,
   mode: 'PARTY',
+  liarSource: 'BUILTIN',
   game: null,
   mafia: null,
   ...patch,

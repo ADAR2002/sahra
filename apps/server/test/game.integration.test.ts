@@ -134,6 +134,53 @@ describe('a full game (integration)', () => {
     expect(final.players.reduce((sum, p) => sum + p.score, 0)).toBeGreaterThan(0);
   });
 
+  it('«عن الشلّة»: 3 bots write a fact each, then bluff on each other’s facts to GAME_OVER', async () => {
+    const { host, phones } = await setup(['سامي', 'لينا', 'رامي']);
+    assert((await phones[0]!.phone.send('room:mode', { mode: 'LIAR' })).ok);
+    assert((await phones[0]!.phone.send('room:liar-source', { source: 'GROUP' })).ok);
+    await host.waitForRoom((r) => r.liarSource === 'GROUP');
+    assert((await host.send('game:start', {})).ok);
+    await host.waitForRoom((r) => r.phase === 'FACT_WRITING');
+
+    // The word filter covers every part of a fact; a bad one is refused before the rules see it.
+    const [first, ...others] = phones.map(({ phone }) => phone);
+    const blocked = await first!.send('fact:submit', {
+      text: 'أنا عندي 3 قطط',
+      hidden: '3',
+      fake: 'يا شرموطة',
+    });
+    expect(blocked.ok || blocked.error.code).toBe('ANSWER_BLOCKED');
+    const unclear = await first!.send('fact:submit', {
+      text: 'عندي 3 قطط',
+      hidden: '4',
+      fake: '5',
+    });
+    expect(unclear.ok || unclear.error.code).toBe('FACT_INVALID');
+
+    phones.forEach(({ phone }) => autoplay(phone));
+    for (const [i, phone] of [first!, ...others].entries()) {
+      const res = await phone.send('fact:submit', {
+        text: `ركبت ${i + 2} جمال بالصحرا`,
+        hidden: `${i + 2}`,
+        fake: `${i + 10}`,
+      });
+      expect(res.ok).toBe(true);
+    }
+    const final = await host.waitForRoom((r) => r.phase === 'GAME_OVER', 15_000);
+
+    const matchups = host.history.flatMap((r) => (r.game?.matchup ? [r.game.matchup] : []));
+    const about = new Set(matchups.map((m) => m.aboutPlayerId));
+    expect(about).toEqual(new Set(phones.map((p) => p.playerId)));
+    expect(new Set(matchups.map((m) => m.prompt))).toEqual(new Set(['ركبت ___ جمال بالصحرا']));
+    // Each fact got 2 voters (the owner sits it out).
+    expect(new Set(matchups.map((m) => m.voterCount))).toEqual(new Set([2]));
+    const games = host.history.flatMap((r) => (r.game && r.game.round > 0 ? [r.game] : []));
+    expect(new Set(games.map((g) => `${g.round}×${g.multiplier}/${g.roundCount}`))).toEqual(
+      new Set(['1×1/3', '2×2/3', '3×3/3']),
+    );
+    expect(final.players.reduce((sum, p) => sum + p.score, 0)).toBeGreaterThan(0);
+  });
+
   it('keeps secrets: prompts go only to their two players, authors hidden until the reveal', async () => {
     const { host, phones } = await setup(['a', 'b', 'c', 'd']);
     await host.send('game:start', {});

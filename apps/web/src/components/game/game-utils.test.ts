@@ -4,6 +4,7 @@ import { roundEmoji, roundHint, roundTitle } from './game-utils';
 
 const game = (patch: Partial<GameView>): GameView => ({
   pack: { title: 'T', source: 'static' },
+  groupFacts: false,
   round: 1,
   roundCount: 3,
   roundKind: 'LIAR',
@@ -31,5 +32,10 @@ describe('round titles', () => {
     expect(roundTitle(game({ round: 1, roundKind: 'PAIRS' }), 'PARTY')).toBe('الجولة 1 من 3');
     expect(roundTitle(game({ round: 2, multiplier: 2 }), 'PARTY')).toBe('مين الكذّاب؟');
     expect(roundTitle(game({ round: 3, roundKind: 'FINAL' }), 'PARTY')).toBe('الجولة الأخيرة!');
+  });
+
+  it('«عن الشلّة» says the questions are about the players', () => {
+    expect(roundHint(game({ round: 1, groupFacts: true }), 'LIAR')).toMatch(/عن واحد منكن/);
+    expect(roundHint(game({ round: 1 }), 'LIAR')).toMatch(/معلومة غريبة/);
   });
 });

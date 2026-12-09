@@ -58,6 +58,7 @@ describe('createRoom', () => {
       deadline: null,
       theme: 'random',
       mode: 'PARTY',
+      liarSource: 'BUILTIN',
       game: null,
       mafia: null,
     });

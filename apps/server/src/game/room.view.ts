@@ -1,4 +1,10 @@
-import type { GameView, MatchupView, MeView, RoomView } from '@sahra/shared';
+import {
+  type GameView,
+  GROUP_FACTS_TITLE,
+  type MatchupView,
+  type MeView,
+  type RoomView,
+} from '@sahra/shared';
 import { toMafiaMeView, toMafiaView } from './mafia.view.js';
 import type { GameState, MatchupState, RoomState } from './room.state.js';
 import { roundConfig } from './rules.js';
@@ -28,37 +34,35 @@ export function toRoomView(state: RoomState, now: number): RoomView {
     deadline: state.deadline,
     theme: state.theme,
     mode: state.mode,
+    liarSource: state.liarSource,
     game: state.game ? toGameView(state, state.game) : null,
     mafia: state.mafia ? toMafiaView(state, state.mafia) : null,
   };
 }
 
 function toGameView(state: RoomState, game: GameState): GameView {
-  const config = roundConfig(game);
+  // «عن الشلّة»: no round yet while the facts are being written.
+  const writing = state.phase === 'FACT_WRITING';
+  const config = writing ? { kind: 'LIAR' as const, multiplier: 1 } : roundConfig(game);
   const onMatchup = state.phase === 'VOTING' || state.phase === 'MATCHUP_REVEAL';
   const matchup = onMatchup ? game.matchups[game.matchupIndex] : undefined;
   const showRoundPoints = state.phase === 'ROUND_RESULTS' || state.phase === 'GAME_OVER';
 
   return {
     // A game of trivia only plays no prompt pack: show where its questions come from.
-    pack: game.rounds.every((r) => r.kind === 'LIAR')
-      ? { title: game.triviaTitle, source: game.triviaSource }
-      : { title: game.packTitle, source: game.packSource },
+    pack: game.facts
+      ? { title: GROUP_FACTS_TITLE, source: 'static' }
+      : game.rounds.every((r) => r.kind === 'LIAR')
+        ? { title: game.triviaTitle, source: game.triviaSource }
+        : { title: game.packTitle, source: game.packSource },
+    groupFacts: game.facts !== null,
     round: game.round,
     roundCount: game.rounds.length,
     roundKind: config.kind,
     multiplier: config.multiplier,
-    answeredPlayerIds: state.players
-      .filter((p) => {
-        const mine = game.prompts.filter((pr) => pr.authorIds.includes(p.id));
-        return (
-          mine.length > 0 &&
-          mine.every((pr) =>
-            game.submissions.some((s) => s.authorId === p.id && s.promptId === pr.id),
-          )
-        );
-      })
-      .map((p) => p.id),
+    answeredPlayerIds: writing
+      ? (game.facts ?? []).map((f) => f.ownerId)
+      : answeredPlayerIds(state, game),
     matchup: matchup ? toMatchupView(matchup, state.phase === 'MATCHUP_REVEAL') : null,
     matchupIndex: game.matchupIndex,
     matchupCount: game.matchups.length,
@@ -66,10 +70,26 @@ function toGameView(state: RoomState, game: GameState): GameView {
   };
 }
 
+/** Players who have answered all their prompts this round. */
+function answeredPlayerIds(state: RoomState, game: GameState): string[] {
+  return state.players
+    .filter((p) => {
+      const mine = game.prompts.filter((pr) => pr.authorIds.includes(p.id));
+      return (
+        mine.length > 0 &&
+        mine.every((pr) =>
+          game.submissions.some((s) => s.authorId === p.id && s.promptId === pr.id),
+        )
+      );
+    })
+    .map((p) => p.id);
+}
+
 function toMatchupView(m: MatchupState, revealed: boolean): MatchupView {
   const result = revealed ? m.result : null;
   return {
     prompt: m.prompt,
+    aboutPlayerId: m.ownerId,
     answers: m.answers.map((a) => ({
       id: a.id,
       text: a.text,
@@ -95,6 +115,7 @@ export function toMeView(state: RoomState, playerId: string): MeView {
   const game = state.game;
   const me: MeView = {
     playerId,
+    phase: state.phase,
     prompts: [],
     voting: null,
     mafia: state.mafia ? toMafiaMeView(state, state.mafia, playerId) : null,
@@ -110,6 +131,7 @@ export function toMeView(state: RoomState, playerId: string): MeView {
         answer:
           game.submissions.find((s) => s.authorId === playerId && s.promptId === p.id)?.text ??
           null,
+        aboutPlayerId: p.ownerId,
       }));
   }
   if (state.phase === 'VOTING') {

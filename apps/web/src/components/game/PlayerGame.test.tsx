@@ -1,12 +1,13 @@
 import type { MeView, RoomView } from '@sahra/shared';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { castVote, submitAnswer } from '../../lib/room-actions';
+import { castVote, submitAnswer, submitFact } from '../../lib/room-actions';
 import { PlayerGame } from './PlayerGame';
 
 vi.mock('../../lib/room-actions', () => ({
   submitAnswer: vi.fn(() => Promise.resolve({ ok: true, data: null })),
   castVote: vi.fn(() => Promise.resolve({ ok: true, data: null })),
+  submitFact: vi.fn(() => Promise.resolve({ ok: true, data: null })),
   restartGame: vi.fn(() => Promise.resolve({ ok: true, data: null })),
 }));
 
@@ -28,6 +29,7 @@ function room(patch: Partial<RoomView>): RoomView {
     version: 5,
     theme: 'random',
     mode: 'PARTY',
+    liarSource: 'BUILTIN',
     mafia: null,
     serverNow: Date.now(),
     deadline: Date.now() + 30_000,
@@ -42,6 +44,7 @@ function room(patch: Partial<RoomView>): RoomView {
       matchupCount: 3,
       roundPoints: null,
       pack: { title: 'TEST', source: 'static' },
+      groupFacts: false,
     },
     ...patch,
   };
@@ -49,6 +52,7 @@ function room(patch: Partial<RoomView>): RoomView {
 
 const me = (patch: Partial<MeView>): MeView => ({
   playerId: 'a',
+  phase: 'ANSWERING',
   mafia: null,
   prompts: [],
   voting: null,
@@ -59,8 +63,8 @@ describe('PlayerGame: answering', () => {
   beforeEach(() => vi.clearAllMocks());
 
   const prompts = [
-    { promptId: 'p1', text: 'الجار قبل ___', answer: null },
-    { promptId: 'p2', text: 'اسم مسلسل شامي جديد: ___', answer: null },
+    { promptId: 'p1', text: 'الجار قبل ___', answer: null, aboutPlayerId: null },
+    { promptId: 'p2', text: 'اسم مسلسل شامي جديد: ___', answer: null, aboutPlayerId: null },
   ];
 
   it('shows the first unanswered prompt and sends the trimmed answer', async () => {
@@ -106,7 +110,8 @@ describe('PlayerGame: answering', () => {
   });
 
   it('waits for its prompts instead of saying "all sent" when the room update arrives first', () => {
-    render(<PlayerGame room={room({})} me={me({ prompts: [] })} meId="a" />);
+    // The private view still dates from the round intro.
+    render(<PlayerGame room={room({})} me={me({ phase: 'ROUND_INTRO', prompts: [] })} meId="a" />);
     expect(screen.getByText('لحظة…')).toBeInTheDocument();
     expect(screen.queryByText(/بعتت كل أجوبتك/)).not.toBeInTheDocument();
   });
@@ -143,6 +148,7 @@ describe('PlayerGame: voting', () => {
 
   const matchup = {
     prompt: 'الجار قبل ___',
+    aboutPlayerId: null,
     answers: [
       { id: 'x1', text: 'الدار', reveal: null },
       { id: 'x2', text: 'الغاز', reveal: null },
@@ -205,7 +211,9 @@ describe('PlayerGame: مين الكذّاب', () => {
   beforeEach(() => vi.clearAllMocks());
 
   const liarGame = { ...room({}).game!, round: 2, roundKind: 'LIAR' as const, multiplier: 2 };
-  const prompts = [{ promptId: 'q1', text: 'الأخطبوط عندو ___ قلوب', answer: null }];
+  const prompts = [
+    { promptId: 'q1', text: 'الأخطبوط عندو ___ قلوب', answer: null, aboutPlayerId: null },
+  ];
 
   it('asks for a believable fake, and says so when it is the truth', async () => {
     vi.mocked(submitAnswer).mockResolvedValueOnce({
@@ -223,6 +231,7 @@ describe('PlayerGame: مين الكذّاب', () => {
   it('votes for what you believe is the truth', async () => {
     const matchup = {
       prompt: 'الأخطبوط عندو ___ قلوب',
+      aboutPlayerId: null,
       answers: [
         { id: 'm1', text: '3', reveal: null },
         { id: 'm2', text: '5', reveal: null },
@@ -259,6 +268,7 @@ describe('PlayerGame: مين الكذّاب', () => {
     });
     const matchup = {
       prompt: 'الأخطبوط عندو ___ قلوب',
+      aboutPlayerId: null,
       answers: [
         { id: 'm1', text: '3', reveal: reveal('TRUTH', [], ['a'], 400) },
         { id: 'm2', text: '5', reveal: reveal('PLAYER', ['a'], ['b'], 200) },
@@ -276,5 +286,105 @@ describe('PlayerGame: مين الكذّاب', () => {
       />,
     );
     expect(screen.getByText('+600')).toBeInTheDocument();
+  });
+});
+
+describe('PlayerGame: «عن الشلّة»', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const writing = (answeredPlayerIds: string[] = []) =>
+    room({
+      phase: 'FACT_WRITING',
+      mode: 'LIAR',
+      liarSource: 'GROUP',
+      game: {
+        ...room({}).game!,
+        round: 0,
+        roundCount: 0,
+        roundKind: 'LIAR',
+        groupFacts: true,
+        answeredPlayerIds,
+      },
+    });
+
+  it('writes a fact: tap the word to hide, see the question, send it with a lie', async () => {
+    render(<PlayerGame room={writing()} me={me({ phase: 'FACT_WRITING' })} meId="a" />);
+    fireEvent.change(screen.getByPlaceholderText(/أكلت 12 صحن فول/), {
+      target: { value: '  ركبت جمل  3 مرات ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '3' }));
+    expect(screen.getByText('هيك رح يشوفوها الباقيين:')).toBeInTheDocument();
+    expect(screen.getByLabelText('فراغ')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('مثلاً: 7'), { target: { value: ' 5 ' } });
+    fireEvent.click(screen.getByRole('button', { name: /ابعت/ }));
+    await waitFor(() => expect(submitFact).toHaveBeenCalledWith('ركبت جمل 3 مرات', '3', '5'));
+  });
+
+  it('explains a hidden part that is not in the sentence, and a "lie" that is the truth', () => {
+    render(<PlayerGame room={writing()} me={me({ phase: 'FACT_WRITING' })} meId="a" />);
+    fireEvent.change(screen.getByPlaceholderText(/أكلت 12 صحن فول/), {
+      target: { value: 'بخاف من البسينات' },
+    });
+    fireEvent.change(screen.getByLabelText('الشي المخبّى'), { target: { value: 'الكلاب' } });
+    expect(screen.getByText(/لازم يكون مكتوب بالجملة/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('الشي المخبّى'), { target: { value: 'البسينات' } });
+    fireEvent.change(screen.getByPlaceholderText('مثلاً: 7'), { target: { value: 'البسينات' } });
+    fireEvent.click(screen.getByRole('button', { name: /ابعت/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent('هاد الجواب الصح');
+    expect(submitFact).not.toHaveBeenCalled();
+  });
+
+  it('once written, waits for the others', () => {
+    render(<PlayerGame room={writing(['a'])} me={me({ phase: 'FACT_WRITING' })} meId="a" />);
+    expect(screen.getByText('تمام! وصلت معلومتك')).toBeInTheDocument();
+  });
+
+  it('says whose fact a question is, and has nothing to write for my own', () => {
+    const answering = room({
+      mode: 'LIAR',
+      game: { ...room({}).game!, roundKind: 'LIAR', groupFacts: true },
+    });
+    const { rerender } = render(
+      <PlayerGame
+        room={answering}
+        me={me({
+          prompts: [
+            { promptId: 'q', text: 'B ركب جمل ___ مرات', answer: null, aboutPlayerId: 'b' },
+          ],
+        })}
+        meId="a"
+      />,
+    );
+    expect(screen.getByText(/معلومة عن «B»/)).toBeInTheDocument();
+    rerender(<PlayerGame room={answering} me={me({ prompts: [] })} meId="a" />);
+    expect(screen.getByText('هالسؤال عنك!')).toBeInTheDocument();
+  });
+
+  it('sits out the vote on its own fact', () => {
+    const voting = room({
+      phase: 'VOTING',
+      mode: 'LIAR',
+      game: {
+        ...room({}).game!,
+        roundKind: 'LIAR',
+        groupFacts: true,
+        matchup: {
+          prompt: 'A ركب جمل ___ مرات',
+          aboutPlayerId: 'a',
+          answers: [],
+          votedPlayerIds: [],
+          voterCount: 2,
+          result: null,
+        },
+      },
+    });
+    render(
+      <PlayerGame
+        room={voting}
+        me={me({ phase: 'VOTING', voting: { canVote: false, myVote: null, myAnswerId: 'x' } })}
+        meId="a"
+      />,
+    );
+    expect(screen.getByText('هاد السؤال عنك!')).toBeInTheDocument();
   });
 });
