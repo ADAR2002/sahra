@@ -29,6 +29,7 @@ const room = (patch: Partial<RoomView>): RoomView => ({
   phase: 'LOBBY',
   players: [player('a'), player('b')],
   hostConnected: true,
+  screen: 'TV',
   version: 1,
   theme: 'random',
   serverNow: 0,

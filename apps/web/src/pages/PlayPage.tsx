@@ -1,4 +1,6 @@
 import {
+  createPhonesRoomPayloadSchema,
+  type GameMode,
   joinRoomPayloadSchema,
   MAX_PLAYERS,
   minPlayersFor,
@@ -7,19 +9,29 @@ import {
   ROOM_CODE_LENGTH,
 } from '@sahra/shared';
 import { type FormEvent, type ReactNode, useCallback, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { QRCodeSVG } from 'qrcode.react';
+import { Link, useSearchParams } from 'react-router';
 import { ConnectionBadge } from '../components/ConnectionBadge';
 import { PlayerGame } from '../components/game/PlayerGame';
 import { HowToPlayDetails } from '../components/HowToPlay';
 import { PlayerMafia } from '../components/mafia/PlayerMafia';
-import { liarSourceLabel } from '../components/LiarSourcePicker';
-import { modeLabel } from '../components/ModePicker';
+import { LiarSourcePicker, liarSourceLabel } from '../components/LiarSourcePicker';
+import { ModePicker, modeLabel } from '../components/ModePicker';
 import { PlayerAvatar } from '../components/PlayerAvatar';
-import { themeLabel } from '../components/ThemePicker';
+import { ThemePicker, themeLabel } from '../components/ThemePicker';
 import { useWakeLock } from '../hooks/useDevice';
 import { useOnConnect } from '../hooks/useOnConnect';
 import { errorMessage } from '../lib/errors';
-import { joinRoom, leaveRoom, rejoinAsPlayer, resumeThisTab, startGame } from '../lib/room-actions';
+import { isLocalOnly, joinUrlFor } from '../lib/join-url';
+import {
+  createPhonesRoom,
+  joinRoom,
+  kickPlayer,
+  leaveRoom,
+  rejoinAsPlayer,
+  resumeThisTab,
+  startGame,
+} from '../lib/room-actions';
 import { clearEnded, useRoom } from '../lib/room-store';
 import { playerSession } from '../lib/session';
 
@@ -51,7 +63,7 @@ export function PlayPage() {
           ) : (
             <PlayerGame room={room} me={myView} meId={me.id} />
           )}
-          {!room.hostConnected && (
+          {room.screen === 'TV' && !room.hostConnected && (
             <p className="rounded-xl bg-amber-400/15 p-3 text-sm text-amber-200">
               شاشة العرض مقطوعة… ناطرينها ترجع 📺
             </p>
@@ -71,8 +83,76 @@ export function PlayPage() {
 
   return (
     <Screen>
-      <JoinForm />
+      <EntryForms />
     </Screen>
+  );
+}
+
+/** /play joins a room; /play?new=1 opens a room with no TV («سهرة بلا تلفزيون»). */
+function EntryForms() {
+  const [params] = useSearchParams();
+  return params.get('new') ? <CreateForm /> : <JoinForm />;
+}
+
+function CreateForm() {
+  const [nickname, setNickname] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const parsed = createPhonesRoomPayloadSchema.safeParse({ nickname });
+    if (!parsed.success) {
+      setError('اكتب اسمك (لحد ١٢ حرف)');
+      return;
+    }
+    setBusy(true);
+    const res = await createPhonesRoom(parsed.data.nickname);
+    setBusy(false);
+    setError(res.ok ? null : errorMessage(res.error.code));
+  };
+
+  return (
+    <form onSubmit={(e) => void onSubmit(e)} className="flex w-full max-w-sm flex-col gap-5">
+      <h1 className="text-center text-4xl font-extrabold">📱 سهرة بلا تلفزيون</h1>
+      <p className="text-center text-indigo-200">
+        بتفتح غرفة من موبايلك، وكل واحد بيلعب ويتفرّج من موبايلو.
+      </p>
+      <NicknameField value={nickname} onChange={setNickname} />
+      {error && (
+        <p role="alert" className="text-center text-rose-300">
+          {error}
+        </p>
+      )}
+      <button
+        type="submit"
+        disabled={busy}
+        className="rounded-2xl bg-amber-400 px-6 py-4 text-2xl font-extrabold text-indigo-950 disabled:opacity-50"
+      >
+        {busy ? '…' : 'افتح الغرفة!'}
+      </button>
+      <Link to="/play" className="text-center text-sm text-indigo-300 underline">
+        عندك كود غرفة؟ فوت عليها
+      </Link>
+    </form>
+  );
+}
+
+function NicknameField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="flex flex-col gap-2">
+      <span className="text-indigo-200">اسمك</span>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        maxLength={
+          NICKNAME_MAX_LENGTH * 2 /* emoji take 2 UTF-16 units; zod checks the real limit */
+        }
+        autoComplete="nickname"
+        placeholder="شو بدنا نسمّيك؟"
+        className="rounded-xl bg-indigo-900 px-4 py-3 text-xl outline-none focus:ring-2 focus:ring-amber-400"
+      />
+    </label>
   );
 }
 
@@ -139,19 +219,7 @@ function JoinForm() {
         />
       </label>
 
-      <label className="flex flex-col gap-2">
-        <span className="text-indigo-200">اسمك</span>
-        <input
-          value={nickname}
-          onChange={(e) => setNickname(e.target.value)}
-          maxLength={
-            NICKNAME_MAX_LENGTH * 2 /* emoji take 2 UTF-16 units; zod checks the real limit */
-          }
-          autoComplete="nickname"
-          placeholder="شو بدنا نسمّيك؟"
-          className="rounded-xl bg-indigo-900 px-4 py-3 text-xl outline-none focus:ring-2 focus:ring-amber-400"
-        />
-      </label>
+      <NicknameField value={nickname} onChange={setNickname} />
 
       {error && (
         <p role="alert" className="text-center text-rose-300">
@@ -166,6 +234,9 @@ function JoinForm() {
       >
         {busy ? '…' : 'فوت!'}
       </button>
+      <Link to="/play?new=1" className="text-center text-sm text-indigo-300 underline">
+        ما في تلفزيون؟ افتح غرفة من موبايلك 📱
+      </Link>
     </form>
   );
 }
@@ -176,6 +247,9 @@ function PlayerLobby({ room, meId }: { room: RoomView; meId: string }) {
   const vip = room.players.find((p) => p.isVip);
   const connectedCount = room.players.filter((p) => p.connected).length;
   const minPlayers = minPlayersFor(room.mode);
+  const phones = room.screen === 'PHONES';
+  // No screen: the VIP sets the game up from their phone.
+  const setsUp = phones && me.isVip;
 
   const onStart = async () => {
     const res = await startGame();
@@ -188,28 +262,43 @@ function PlayerLobby({ room, meId }: { room: RoomView; meId: string }) {
 
   return (
     <div className="flex w-full max-w-sm flex-col items-center gap-6">
-      <PlayerAvatar player={me} size="lg" />
-      <h1 className="text-3xl font-extrabold">أهلين {me.nickname}!</h1>
+      {phones ? (
+        <InvitePanel code={room.code} />
+      ) : (
+        <>
+          <PlayerAvatar player={me} size="lg" />
+          <h1 className="text-3xl font-extrabold">أهلين {me.nickname}!</h1>
+        </>
+      )}
 
       <ul className="flex flex-wrap justify-center gap-3">
         {room.players.map((p) => (
-          <li key={p.id} className="flex flex-col items-center gap-1">
+          <li key={p.id} className="relative flex flex-col items-center gap-1">
             <PlayerAvatar player={p} size="sm" />
             <span className="max-w-16 truncate text-xs">{p.nickname}</span>
+            {setsUp && p.id !== me.id && <KickButton name={p.nickname} playerId={p.id} />}
           </li>
         ))}
       </ul>
       <p className="text-indigo-300 tabular-nums">
         {room.players.length}/{MAX_PLAYERS} لاعبين
       </p>
-      <p className="text-indigo-200">
-        {room.mode === 'PARTY'
-          ? `موضوع السهرة: ${themeLabel(room.theme)}`
-          : room.mode === 'LIAR'
-            ? `منلعب: ${modeLabel(room.mode)} · ${liarSourceLabel(room.liarSource)}`
-            : `منلعب: ${modeLabel(room.mode)}`}
-      </p>
-      <HowToPlayDetails mode={room.mode} liarSource={room.liarSource} />
+      {setsUp ? (
+        <div className="flex w-full flex-col items-center gap-4">
+          <ModePicker current={room.mode} modes={PHONE_MODES} />
+          {room.mode === 'PARTY' && <ThemePicker current={room.theme} />}
+          {room.mode === 'LIAR' && <LiarSourcePicker current={room.liarSource} />}
+        </div>
+      ) : (
+        <p className="text-indigo-200">
+          {room.mode === 'PARTY'
+            ? `موضوع السهرة: ${themeLabel(room.theme)}`
+            : room.mode === 'LIAR'
+              ? `منلعب: ${modeLabel(room.mode)} · ${liarSourceLabel(room.liarSource)}`
+              : `منلعب: ${modeLabel(room.mode)}`}
+        </p>
+      )}
+      <HowToPlayDetails mode={room.mode} liarSource={room.liarSource} phonesOnly={phones} />
 
       {me.isVip ? (
         <div className="flex w-full flex-col items-center gap-2">
@@ -248,9 +337,83 @@ function PlayerLobby({ room, meId }: { room: RoomView; meId: string }) {
   );
 }
 
+/** The Mafia needs a screen for its narrator, so a room with no TV doesn't offer it. */
+const PHONE_MODES: GameMode[] = ['PARTY', 'LIAR'];
+
+/** «سهرة بلا تلفزيون»: the room code, a link to send, and a QR for whoever's sitting next to you. */
+function InvitePanel({ code }: { code: string }) {
+  const url = joinUrlFor(code);
+  const [copied, setCopied] = useState(false);
+  const [showQr, setShowQr] = useState(false);
+
+  const onShare = async () => {
+    const text = `تعا العب معنا «سهرة»! كود الغرفة ${code}`;
+    if (navigator.share) {
+      // Cancelling the share sheet rejects: nothing to do.
+      await navigator.share({ title: 'سهرة', text, url }).catch(() => undefined);
+      return;
+    }
+    await navigator.clipboard?.writeText(`${text}\n${url}`).catch(() => undefined);
+    setCopied(true);
+  };
+
+  return (
+    <section className="flex w-full flex-col items-center gap-3 rounded-3xl bg-indigo-900/50 p-5 text-center">
+      <p className="text-indigo-300">كود الغرفة</p>
+      {/* Latin letters: keep LTR so the code reads B-C-D-F, not reversed. */}
+      <p dir="ltr" className="font-mono text-6xl font-extrabold tracking-[0.2em] text-amber-400">
+        {code}
+      </p>
+      <div className="flex w-full gap-2">
+        <button
+          type="button"
+          onClick={() => void onShare()}
+          className="flex-1 rounded-2xl bg-amber-400 px-4 py-3 text-lg font-extrabold text-indigo-950"
+        >
+          {copied ? 'نسخت الرابط ✅' : 'ابعت للشلّة 📲'}
+        </button>
+        <button
+          type="button"
+          aria-pressed={showQr}
+          onClick={() => setShowQr((v) => !v)}
+          className="rounded-2xl bg-indigo-800 px-4 py-3 text-lg font-bold"
+        >
+          QR
+        </button>
+      </div>
+      {showQr && (
+        <div className="rounded-2xl bg-white p-3">
+          <QRCodeSVG value={url} size={180} marginSize={0} title="امسح لتفوت عاللعبة" />
+        </div>
+      )}
+      {isLocalOnly() && (
+        <p className="rounded-xl bg-amber-400/15 p-2 text-xs text-amber-200">
+          ⚠️ فاتح عـ localhost: الموبايلات التانية ما رح توصل. افتح من عنوان الـ IP تبع جهازك.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function KickButton({ name, playerId }: { name: string; playerId: string }) {
+  const onKick = () => {
+    if (window.confirm(`أكيد بدك تطلّع «${name}» من الغرفة؟`)) void kickPlayer(playerId);
+  };
+  return (
+    <button
+      type="button"
+      onClick={onKick}
+      aria-label={`طرد ${name}`}
+      className="absolute -end-1 -top-1 flex size-5 items-center justify-center rounded-full bg-indigo-950 text-xs text-rose-300"
+    >
+      ✕
+    </button>
+  );
+}
+
 function SessionEnded({ reason }: { reason: 'KICKED' | 'REPLACED' | 'ROOM_CLOSED' }) {
   const text = {
-    KICKED: 'المضيف طلّعك من الغرفة 🙃',
+    KICKED: 'انطلعت من الغرفة 🙃',
     REPLACED: 'فتحت اللعبة بمكان تاني، فكمّلنا هنيك 📱',
     ROOM_CLOSED: 'الغرفة سكّرت',
   }[reason];

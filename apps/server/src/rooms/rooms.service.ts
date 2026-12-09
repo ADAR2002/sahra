@@ -1,3 +1,4 @@
+import type { RoomScreen } from '@sahra/shared';
 import {
   type BeforeApplicationShutdown,
   Injectable,
@@ -67,7 +68,11 @@ export class RoomsService implements OnApplicationBootstrap, BeforeApplicationSh
     this.onChange = listener;
   }
 
-  async createRoom(hostSocketId: string): Promise<{ state: RoomState; hostToken: string }> {
+  /** A room with a host screen, or (hostSocketId null, screen 'PHONES') «سهرة بلا تلفزيون». */
+  async createRoom(
+    hostSocketId: string | null,
+    screen: RoomScreen = 'TV',
+  ): Promise<{ state: RoomState; hostToken: string }> {
     const hostToken = newSessionToken();
     for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
       const state = createRoom(
@@ -75,6 +80,7 @@ export class RoomsService implements OnApplicationBootstrap, BeforeApplicationSh
           code: generateRoomCode(randomInt),
           hostTokenHash: hashSessionToken(hostToken),
           hostSocketId,
+          screen,
         },
         { now: Date.now() },
       );

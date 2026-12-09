@@ -6,6 +6,7 @@ import type {
   MafiaTeam,
   RoomPhase,
   SessionEndReason,
+  RoomScreen,
   ThemeChoice,
   TriviaCategory,
 } from '@sahra/shared';
@@ -26,9 +27,10 @@ import type { Timings } from './timings.js';
  *  7 = askedTrivia → askedContent (prompts too).
  *  8 = «عن الشلّة»: liarSource, the players' facts, questions about a player.
  *  9 = picking categories: pickerIndex, categoryPicks, a category per prompt.
- * 10 = bets on the last «مين الكذّاب؟» question: MatchupState.bets.)
+ * 10 = bets on the last «مين الكذّاب؟» question: MatchupState.bets.
+ * 11 = «سهرة بلا تلفزيون»: screen.)
  */
-export const ROOM_SCHEMA = 10;
+export const ROOM_SCHEMA = 11;
 
 /**
  * Server-side truth about a room. This is what lives in Redis.
@@ -45,6 +47,8 @@ export interface RoomState {
   hostTokenHash: string;
   /** The socket currently showing the host screen, or null if disconnected. */
   hostSocketId: string | null;
+  /** 'PHONES' = «سهرة بلا تلفزيون»: no host screen, ever; the VIP runs the room. */
+  screen: RoomScreen;
   /** When the current phase ends (epoch ms), or null if it waits for people. */
   deadline: number | null;
   /** Which game the room plays: picked in the lobby. */

@@ -47,6 +47,18 @@ describe('App routes', () => {
     expect(screen.getByRole('status')).toHaveTextContent('متصل بالسيرفر');
   });
 
+  it('«سهرة بلا تلفزيون»: the home page opens a room from the phone', () => {
+    renderAt('/');
+    expect(screen.getByRole('link', { name: /سهرة بلا تلفزيون/ })).toHaveAttribute(
+      'href',
+      '/play?new=1',
+    );
+    renderAt('/play?new=1');
+    expect(screen.getByRole('heading', { name: /سهرة بلا تلفزيون/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'افتح الغرفة!' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('اكتب اسمك');
+  });
+
   it('validates the form with the shared zod schema before sending anything', () => {
     renderAt('/play?code=bcdf');
     fireEvent.click(screen.getByRole('button', { name: 'فوت!' }));

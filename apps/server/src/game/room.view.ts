@@ -21,6 +21,7 @@ export function toRoomView(state: RoomState, now: number): RoomView {
   return {
     code: state.code,
     phase: state.phase,
+    screen: state.screen,
     players: state.players.map((p) => ({
       id: p.id,
       nickname: p.nickname,

@@ -15,7 +15,14 @@ export function modeLabel(mode: GameMode): string {
 }
 
 /** Lobby: which game the room plays. The server decides who may change it. */
-export function ModePicker({ current }: { current: GameMode }) {
+export function ModePicker({
+  current,
+  modes = MODES.map((m) => m.id),
+}: {
+  current: GameMode;
+  /** Which games to offer (a room with no screen can't play the Mafia). */
+  modes?: GameMode[];
+}) {
   const [error, setError] = useState<string | null>(null);
 
   const onPick = async (mode: GameMode) => {
@@ -27,7 +34,7 @@ export function ModePicker({ current }: { current: GameMode }) {
   return (
     <div className="flex flex-col items-center gap-3">
       <div role="radiogroup" aria-label="شو منلعب؟" className="flex flex-wrap justify-center gap-3">
-        {MODES.map((m) => {
+        {MODES.filter((m) => modes.includes(m.id)).map((m) => {
           const selected = m.id === current;
           return (
             <button

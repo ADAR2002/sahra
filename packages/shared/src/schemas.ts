@@ -46,6 +46,10 @@ export const joinRoomPayloadSchema = z.object({
 });
 export type JoinRoomPayload = z.input<typeof joinRoomPayloadSchema>;
 
+/** «سهرة بلا تلفزيون»: a phone opens a room with no shared screen and joins it as its first player. */
+export const createPhonesRoomPayloadSchema = z.object({ nickname: nicknameSchema });
+export type CreatePhonesRoomPayload = z.input<typeof createPhonesRoomPayloadSchema>;
+
 export const playerRejoinPayloadSchema = z.object({
   roomCode: roomCodeSchema,
   playerId: idSchema,

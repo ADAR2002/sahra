@@ -37,6 +37,7 @@ function room(phase: RoomView['phase'], mafia: Partial<MafiaView> = {}): RoomVie
       score: 0,
     })),
     hostConnected: true,
+    screen: 'TV',
     version: 3,
     serverNow: Date.now(),
     deadline: Date.now() + 30_000,

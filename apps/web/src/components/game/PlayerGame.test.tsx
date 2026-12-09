@@ -27,6 +27,7 @@ function room(patch: Partial<RoomView>): RoomView {
     phase: 'ANSWERING',
     players: [player('a', true), player('b'), player('c')],
     hostConnected: true,
+    screen: 'TV',
     version: 5,
     theme: 'random',
     mode: 'PARTY',
@@ -571,5 +572,98 @@ describe('PlayerGame: betting on the last question', () => {
     );
     expect(screen.getByText('−600')).toBeInTheDocument();
     expect(screen.getByText(/راحوا عليك/)).toBeInTheDocument();
+  });
+});
+
+describe('PlayerGame: «سهرة بلا تلفزيون» (no host screen)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const reveal = (
+    kind: 'PLAYER' | 'TRUTH' | 'DECOY',
+    authorIds: string[],
+    voterIds: string[],
+    points: number,
+  ) => ({
+    kind,
+    authorIds,
+    voterIds,
+    points,
+  });
+  const liarGame = { ...room({}).game!, roundKind: 'LIAR' as const };
+  const matchup = (revealed: boolean) => ({
+    prompt: 'الأخطبوط عندو ___ قلوب',
+    aboutPlayerId: null,
+    category: 'ANIMALS' as const,
+    answers: [
+      { id: 'm1', text: '3', reveal: revealed ? reveal('TRUTH', [], ['a'], 200) : null },
+      { id: 'm2', text: '5', reveal: revealed ? reveal('PLAYER', ['b'], ['c'], 100) : null },
+    ],
+    votedPlayerIds: ['a'],
+    voterCount: 3,
+    betting: false,
+    result: revealed ? { winnerAnswerId: null, sweep: false, forfeit: false, bets: {} } : null,
+  });
+  const phones = (patch: Partial<RoomView>) =>
+    room({ screen: 'PHONES', hostConnected: false, mode: 'LIAR', ...patch });
+
+  it('after voting, the phone shows the answers and who has voted, not "look at the screen"', () => {
+    render(
+      <PlayerGame
+        room={phones({ phase: 'VOTING', game: { ...liarGame, matchup: matchup(false) } })}
+        me={me({
+          phase: 'VOTING',
+          voting: { canVote: true, myVote: 'm1', myAnswerId: null, myBet: 0 },
+        })}
+        meId="a"
+      />,
+    );
+    expect(screen.queryByText(/اطّلع عالشاشة/)).not.toBeInTheDocument();
+    expect(screen.getByText('صوّتت!', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText('5')).toBeInTheDocument();
+    expect(screen.getByText('صوّتوا 1/3', { exact: false })).toBeInTheDocument();
+  });
+
+  it('the reveal: the truth, whose lie it was, who fell for it, and my points', () => {
+    render(
+      <PlayerGame
+        room={phones({ phase: 'MATCHUP_REVEAL', game: { ...liarGame, matchup: matchup(true) } })}
+        me={me({})}
+        meId="a"
+      />,
+    );
+    expect(screen.getByText('✅ الجواب الصح')).toBeInTheDocument();
+    expect(screen.getByText('🤥 B')).toBeInTheDocument();
+    expect(screen.getByText('وقعوا فيها:')).toBeInTheDocument();
+    expect(screen.getByText('🦁 حيوانات')).toBeInTheDocument();
+    expect(screen.getAllByText('+200').length).toBeGreaterThan(0);
+  });
+
+  it('results: everyone’s standing, not just mine', () => {
+    const scored = phones({
+      phase: 'ROUND_RESULTS',
+      players: [{ ...player('a', true), score: 300 }, { ...player('b'), score: 500 }, player('c')],
+      game: { ...liarGame, roundPoints: { a: 300, b: 500, c: 0 } },
+    });
+    render(<PlayerGame room={scored} me={me({})} meId="a" />);
+    const rows = screen.getAllByRole('listitem').map((li) => li.textContent);
+    expect(rows[0]).toContain('B');
+    expect(rows[1]).toContain('A');
+    expect(rows[2]).toContain('C');
+  });
+
+  it('with a TV, the phone still points at the screen', () => {
+    render(
+      <PlayerGame
+        room={room({
+          phase: 'MATCHUP_REVEAL',
+          mode: 'LIAR',
+          game: { ...liarGame, matchup: matchup(true) },
+        })}
+        me={me({})}
+        meId="a"
+      />,
+    );
+    expect(screen.getByText('اطّلع عالشاشة')).toBeInTheDocument();
+    expect(screen.queryByText('✅ الجواب الصح')).not.toBeInTheDocument();
   });
 });

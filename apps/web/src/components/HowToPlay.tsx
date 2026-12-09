@@ -119,7 +119,11 @@ export function HowToPlayCards({ mode = 'PARTY', liarSource = 'BUILTIN' }: HowTo
 }
 
 /** Phone lobby: folded away until tapped (native <details>, no state). */
-export function HowToPlayDetails({ mode = 'PARTY', liarSource = 'BUILTIN' }: HowToPlayProps) {
+export function HowToPlayDetails({
+  mode = 'PARTY',
+  liarSource = 'BUILTIN',
+  phonesOnly = false,
+}: HowToPlayProps & { phonesOnly?: boolean }) {
   return (
     <details className="w-full rounded-2xl bg-indigo-900/50 px-4 py-3">
       <summary className="cursor-pointer py-1 text-lg font-bold">كيف منلعب؟ 🤔</summary>
@@ -137,7 +141,9 @@ export function HowToPlayDetails({ mode = 'PARTY', liarSource = 'BUILTIN' }: How
         ))}
       </ol>
       <p className="mt-3 text-sm text-indigo-300">
-        كل شي بيصير من موبايلك، وبتتابعوا عالشاشة الكبيرة 📺
+        {phonesOnly
+          ? 'بلا تلفزيون: كل شي بيصير وبيبيّن عالموبايلات 📱'
+          : 'كل شي بيصير من موبايلك، وبتتابعوا عالشاشة الكبيرة 📺'}
       </p>
     </details>
   );

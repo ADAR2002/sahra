@@ -1,7 +1,8 @@
 # سهرة · Sahra
 
 An Arabic (Syrian dialect), AI-powered party game for gatherings. One shared screen shows the game;
-everyone plays from their phone's browser. No installs, no accounts.
+everyone plays from their phone's browser. No TV? «سهرة بلا تلفزيون» puts everything on the phones
+(see [below](#سهرة-بلا-تلفزيون-no-tv-just-phones)). No installs, no accounts.
 
 > Status: **Phase 9: free without AI.** Built-in content per theme, no repeats, players pick the
 > category of each «مين الكذّاب؟» question, bets on its last question, and «مين الكذّاب؟ عن الشلّة» where the players write the
@@ -274,6 +275,23 @@ LOBBY → FACT_WRITING → ROUND_INTRO → ANSWERING → (VOTING → MATCHUP_REV
 - **Missing facts:** whoever didn't write one in time just has no question about them. If nobody
   wrote any, the game plays the built-in questions instead. The players' facts are one-offs, so the
   no-repeats memory doesn't keep them.
+
+## «سهرة بلا تلفزيون»: no TV, just phones
+
+The home page's «📱 سهرة بلا تلفزيون» (`/play?new=1`) opens a room from a phone: `room:create-phones`
+creates a room with no host screen (`screen: 'PHONES'`, `hostSocketId` null, and nobody gets the
+host token) and seats that phone as its first player, so it's the VIP 👑.
+
+- **Lobby on the phone:** a big room code, «ابعت للشلّة» (the system share sheet, or the link copied),
+  and a QR for whoever's sitting next to you. The VIP picks the game, theme and question source,
+  starts, and can kick (in a room with a screen, only the host can).
+- **No Mafia:** it needs a screen for the narrator and the discussion, so it isn't offered and the
+  server refuses it.
+- **Every phone shows what the TV would** (`PhoneStage.tsx`): the answers and who has voted while
+  others vote, the reveal (same order and pace as the TV: whose lie, who fell for it, the truth, the
+  bets), the full standings with the round's points, the commentator's line, and the winner.
+- The engine needed nothing new: rooms already played on with the host screen offline, and the VIP
+  already ran the lobby. A room opened from `/host` is unchanged.
 
 ## «مافيا الحارة» (the second mode)
 

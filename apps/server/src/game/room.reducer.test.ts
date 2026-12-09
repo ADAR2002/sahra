@@ -51,6 +51,7 @@ describe('createRoom', () => {
     expect(view).toEqual({
       code: 'BCDF',
       phase: 'LOBBY',
+      screen: 'TV',
       players: [],
       hostConnected: true,
       version: 1,
@@ -230,6 +231,59 @@ describe('leaving & kicking', () => {
     expectError(reduce(state, { type: 'PLAYER_LEFT', playerId: 'a' }, ctx), 'NOT_ALLOWED');
     expectError(
       reduce(state, { type: 'PLAYER_KICKED', actor: HOST, playerId: 'a' }, ctx),
+      'NOT_ALLOWED',
+    );
+  });
+});
+
+describe('«سهرة بلا تلفزيون»: a room with no host screen', () => {
+  const phonesRoom = (...ids: string[]) =>
+    apply(
+      createRoom({ code: 'BCDF', hostTokenHash: 'h', hostSocketId: null, screen: 'PHONES' }, ctx),
+      ...ids.map((id) => join(id)),
+    );
+
+  it('has no host, and its first player is the VIP', () => {
+    const view = toRoomView(phonesRoom('a', 'b'), ctx.now);
+    expect(view.screen).toBe('PHONES');
+    expect(view.hostConnected).toBe(false);
+    expect(view.players.find((p) => p.isVip)?.id).toBe('a');
+  });
+
+  it('the VIP sets the game up and kicks (not themselves); others can’t', () => {
+    const state = phonesRoom('a', 'b', 'c');
+    expectError(
+      reduce(state, { type: 'PLAYER_KICKED', actor: asPlayer('b'), playerId: 'c' }, ctx),
+      'NOT_ALLOWED',
+    );
+    expectError(
+      reduce(state, { type: 'PLAYER_KICKED', actor: asPlayer('a'), playerId: 'a' }, ctx),
+      'NOT_ALLOWED',
+    );
+    const kicked = expectOk(
+      reduce(state, { type: 'PLAYER_KICKED', actor: asPlayer('a'), playerId: 'c' }, ctx),
+    );
+    expect(kicked.state.players.map((p) => p.id)).toEqual(['a', 'b']);
+    const liar = expectOk(
+      reduce(state, { type: 'MODE_SELECTED', actor: asPlayer('a'), mode: 'LIAR' }, ctx),
+    );
+    expect(liar.state.mode).toBe('LIAR');
+  });
+
+  it('offers no Mafia: it needs a screen', () => {
+    expectError(
+      reduce(phonesRoom('a'), { type: 'MODE_SELECTED', actor: asPlayer('a'), mode: 'MAFIA' }, ctx),
+      'NOT_ALLOWED',
+    );
+  });
+
+  it('a room with a screen still lets only the host kick', () => {
+    expectError(
+      reduce(
+        roomWith('a', 'b'),
+        { type: 'PLAYER_KICKED', actor: asPlayer('a'), playerId: 'b' },
+        ctx,
+      ),
       'NOT_ALLOWED',
     );
   });

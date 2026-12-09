@@ -5,7 +5,7 @@ import type { CategoryPickPayload, RoomThemePayload } from './content.js';
 import type { MafiaNightPayload, MafiaVotePayload } from './mafia.js';
 import type { RoomModePayload } from './modes.js';
 import type { MeView, RoomView, SessionEndReason } from './room.js';
-import type {
+import type { CreatePhonesRoomPayload,
   AnswerSubmitPayload,
   EmptyPayload,
   HostRejoinPayload,
@@ -46,6 +46,11 @@ export interface ClientToServerEvents {
 
   // Phone
   'room:join': (payload: JoinRoomPayload, ack: (res: Ack<JoinRoomResult>) => void) => void;
+  /** «سهرة بلا تلفزيون»: open a room with no host screen and sit in it as its first player (VIP). */
+  'room:create-phones': (
+    payload: CreatePhonesRoomPayload,
+    ack: (res: Ack<JoinRoomResult>) => void,
+  ) => void;
   'player:rejoin': (payload: PlayerRejoinPayload, ack: (res: Ack<RoomView>) => void) => void;
   'room:leave': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
   'answer:submit': (payload: AnswerSubmitPayload, ack: (res: Ack) => void) => void;

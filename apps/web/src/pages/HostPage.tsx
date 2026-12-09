@@ -15,6 +15,7 @@ import { useWakeLock } from '../hooks/useDevice';
 import { useOnConnect } from '../hooks/useOnConnect';
 import { errorMessage } from '../lib/errors';
 import { ensureHostRoom, kickPlayer, startGame } from '../lib/room-actions';
+import { isLocalOnly, joinBase, joinUrlFor } from '../lib/join-url';
 import { useRoom } from '../lib/room-store';
 import { unlockAudio } from '../lib/sound';
 
@@ -153,11 +154,8 @@ function PlayerSlot({ player }: { player: PlayerView }) {
 }
 
 function JoinPanel({ code }: { code: string }) {
-  const base = import.meta.env.VITE_PUBLIC_URL || window.location.origin;
-  const joinUrl = `${base}/play?code=${code}`;
-  const isLocalOnly =
-    !import.meta.env.VITE_PUBLIC_URL &&
-    ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+  const base = joinBase();
+  const joinUrl = joinUrlFor(code);
 
   return (
     <section className="flex flex-col items-center justify-center gap-6 rounded-3xl bg-indigo-900/40 p-8 text-center">
@@ -178,7 +176,7 @@ function JoinPanel({ code }: { code: string }) {
           {new URL(base).host}/play
         </bdi>
       </p>
-      {isLocalOnly && (
+      {isLocalOnly() && (
         <p className="rounded-xl bg-amber-400/15 p-3 text-sm text-amber-200">
           ⚠️ فاتح الصفحة على localhost، فالموبايلات ما رح تقدر توصل. افتحها من عنوان الـ IP تبع
           جهازك عالشبكة (مثلاً 192.168.x.x:5173) أو حط VITE_PUBLIC_URL.

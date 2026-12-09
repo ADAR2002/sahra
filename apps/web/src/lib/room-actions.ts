@@ -60,6 +60,20 @@ export async function joinRoom(roomCode: string, nickname: string): Promise<Ack<
   return { ok: true, data: null };
 }
 
+/** «سهرة بلا تلفزيون»: open a room with no host screen and sit in it first (as the VIP). */
+export async function createPhonesRoom(nickname: string): Promise<Ack<null>> {
+  const res = await request('room:create-phones', { nickname });
+  if (!res.ok) return res;
+  playerSession.save({
+    roomCode: res.data.room.code,
+    playerId: res.data.playerId,
+    playerToken: res.data.playerToken,
+    nickname,
+  });
+  setRoom(res.data.room);
+  return { ok: true, data: null };
+}
+
 export async function rejoinAsPlayer(session: PlayerSession): Promise<Ack<null>> {
   const { roomCode, playerId, playerToken } = session;
   const res = await request('player:rejoin', { roomCode, playerId, playerToken });

@@ -13,6 +13,7 @@ import { castVote, pickCategory, restartGame, submitAnswer } from '../../lib/roo
 import { Countdown } from '../Countdown';
 import { CategoryChip, categoryInfo } from './CategoryChip';
 import { FactForm } from './FactForm';
+import { PhoneMatchup, PhoneScoreboard } from './PhoneStage';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { PromptText } from '../PromptText';
 import { signed, MEDALS, myRevealPoints, ranked, roundHint, roundTitle } from './game-utils';
@@ -57,6 +58,9 @@ export function PlayerGame({
 function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId: string }) {
   const game = room.game!;
   const nameOf = (id: string | null) => room.players.find((p) => p.id === id)?.nickname ?? '';
+  // «سهرة بلا تلفزيون»: no host screen, so the phone shows what the TV would.
+  const phones = room.screen === 'PHONES';
+  const liar = game.roundKind === 'LIAR';
   switch (room.phase) {
     case 'FACT_WRITING':
       if (game.answeredPlayerIds.includes(meId)) {
@@ -169,26 +173,38 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
     case 'VOTING': {
       const voting = me?.voting;
       const matchup = room.game?.matchup;
-      if (!voting || !matchup) return <Message emoji="📺" title="اطّلع عالشاشة" />;
-      if (!voting.canVote && matchup.aboutPlayerId === meId) {
-        return (
-          <Message emoji="😏" title="هاد السؤال عنك!">
-            ما بتصوّت عليه… تفرّج مين رح يصدّق كذبتك
+      // No TV: whoever isn't voting (or already has) watches the matchup on their phone.
+      const watch = (title: string, emoji: string, note?: ReactNode) =>
+        phones && matchup ? (
+          <>
+            <Countdown deadline={room.deadline} size="sm" />
+            <p className="text-center text-lg font-bold">
+              {emoji} {title}
+            </p>
+            {note && <p className="text-center text-indigo-200">{note}</p>}
+            <PhoneMatchup room={room} matchup={matchup} liar={liar} meId={meId} />
+          </>
+        ) : (
+          <Message emoji={emoji} title={title}>
+            {note}
           </Message>
         );
+      if (!voting || !matchup) return watch('اطّلع عالشاشة', '📺');
+      if (!voting.canVote && matchup.aboutPlayerId === meId) {
+        return watch('هاد السؤال عنك!', '😏', 'ما بتصوّت عليه… تفرّج مين رح يصدّق كذبتك');
       }
       if (!voting.canVote) {
-        return (
-          <Message emoji="🙈" title="هاد سؤالك!">
-            خلّي الباقيين يصوّتوا… اطّلع عالشاشة
-          </Message>
+        return watch(
+          'هاد سؤالك!',
+          '🙈',
+          phones ? 'خلّي الباقيين يصوّتوا…' : 'خلّي الباقيين يصوّتوا… اطّلع عالشاشة',
         );
       }
       if (voting.myVote) {
-        return (
-          <Message emoji="✅" title="صوّتت! اطّلع عالشاشة">
-            {voting.myBet > 0 && `وراهنت بـ ${voting.myBet} 🎲`}
-          </Message>
+        return watch(
+          phones ? 'صوّتت!' : 'صوّتت! اطّلع عالشاشة',
+          '✅',
+          voting.myBet > 0 ? `وراهنت بـ ${voting.myBet} 🎲` : undefined,
         );
       }
       return (
@@ -208,6 +224,20 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
 
     case 'MATCHUP_REVEAL': {
       const myPoints = myRevealPoints(room.game?.matchup, meId);
+      if (phones && game.matchup) {
+        return (
+          <>
+            <PhoneMatchup room={room} matchup={game.matchup} liar={liar} meId={meId} />
+            {myPoints !== 0 && (
+              <p
+                className={`text-center text-2xl font-extrabold ${myPoints > 0 ? 'text-emerald-300' : 'text-rose-300'}`}
+              >
+                <bdi dir="ltr">{signed(myPoints)}</bdi> {myPoints > 0 ? 'إلك!' : 'راحوا عليك 💸'}
+              </p>
+            )}
+          </>
+        );
+      }
       return (
         <Message emoji="📺" title="اطّلع عالشاشة">
           {myPoints > 0 && (
@@ -226,7 +256,12 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
 
     case 'ROUND_RESULTS':
     case 'GAME_OVER':
-      return <MyRank room={room} meId={meId} />;
+      return (
+        <>
+          <MyRank room={room} meId={meId} />
+          {phones && <PhoneScoreboard room={room} meId={meId} />}
+        </>
+      );
 
     default:
       return null;

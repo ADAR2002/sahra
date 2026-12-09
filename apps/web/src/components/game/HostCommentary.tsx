@@ -6,20 +6,36 @@ import { useRoom } from '../../lib/room-store';
  * from an earlier round or game is never shown), growing word by word as
  * the server streams it.
  */
-export function HostCommentary({ moment, round }: { moment: CommentaryMoment; round: number }) {
+export function HostCommentary({
+  moment,
+  round,
+  compact = false,
+}: {
+  moment: CommentaryMoment;
+  round: number;
+  /** On a phone («سهرة بلا تلفزيون»): smaller. */
+  compact?: boolean;
+}) {
   const { line } = useRoom();
   if (!line || line.moment !== moment || line.round !== round) return null;
   const typing = !line.done;
 
   return (
-    <figure className="flex w-full max-w-4xl items-start gap-4 text-start" aria-live="polite">
-      <span className="text-6xl" aria-hidden="true">
+    <figure
+      className={`flex w-full max-w-4xl items-start text-start ${compact ? 'gap-2' : 'gap-4'}`}
+      aria-live="polite"
+    >
+      <span className={compact ? 'text-3xl' : 'text-6xl'} aria-hidden="true">
         🎙️
       </span>
-      <div className="flex-1 rounded-3xl rounded-ss-md bg-white/10 px-8 py-4">
-        <figcaption className="text-lg font-bold text-amber-300">الحكواتي</figcaption>
+      <div
+        className={`flex-1 rounded-3xl rounded-ss-md bg-white/10 ${compact ? 'px-4 py-2' : 'px-8 py-4'}`}
+      >
+        <figcaption className={`font-bold text-amber-300 ${compact ? 'text-xs' : 'text-lg'}`}>
+          الحكواتي
+        </figcaption>
         {line.text ? (
-          <p className="text-3xl leading-relaxed font-bold">
+          <p className={`leading-relaxed font-bold ${compact ? 'text-base' : 'text-3xl'}`}>
             {line.text}
             {typing && <span className="typing-caret" aria-hidden="true" />}
           </p>

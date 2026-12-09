@@ -66,9 +66,16 @@ export interface PlayerView {
 }
 
 /** Snapshot of a room as broadcast to every client in it after each change. */
+/**
+ * Where the game is shown: 'TV' = a host screen everyone watches (opened from
+ * /host); 'PHONES' = «سهرة بلا تلفزيون», every phone shows everything.
+ */
+export type RoomScreen = 'TV' | 'PHONES';
+
 export interface RoomView {
   code: string;
   phase: RoomPhase;
+  screen: RoomScreen;
   /** In join order. */
   players: PlayerView[];
   hostConnected: boolean;

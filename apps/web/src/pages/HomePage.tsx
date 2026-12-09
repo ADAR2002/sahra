@@ -20,6 +20,12 @@ export function HomePage() {
         >
           العب من الموبايل
         </Link>
+        <Link to="/play?new=1" className="rounded-2xl bg-indigo-800 px-6 py-4 text-xl font-bold">
+          📱 سهرة بلا تلفزيون
+          <span className="block text-sm font-normal text-indigo-300">
+            افتح غرفة من موبايلك، وكل شي بيبيّن عالموبايلات
+          </span>
+        </Link>
       </nav>
     </main>
   );

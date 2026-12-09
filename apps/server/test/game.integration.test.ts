@@ -208,7 +208,7 @@ describe('a full game (integration)', () => {
         return;
       }
       // The last question: a bet above my score is refused, then the biggest I can afford goes in.
-      const score = room!.players.find((p) => p.id === playerId)!.score;
+      const score = room.players.find((p) => p.id === playerId)!.score;
       void (async () => {
         const tooMuch = await gambler.send('vote:cast', { answerId: pick.id, bet: 1_000_000 });
         acks.push(tooMuch.ok ? 'ok' : tooMuch.error.code);
@@ -228,6 +228,40 @@ describe('a full game (integration)', () => {
     const settled = lastReveal.game!.matchup!.result!.bets;
     if (myBet > 0) expect(Math.abs(settled[playerId]!)).toBe(myBet);
     else expect(settled).toEqual({});
+  });
+
+  it('«سهرة بلا تلفزيون»: a phone opens the room, runs it as VIP, and a whole game plays with no host screen', async () => {
+    const creator = await connect();
+    const created = await creator.send('room:create-phones', { nickname: 'سامي' });
+    assert(created.ok);
+    const { room, playerId: vipId } = created.data;
+    expect(room.screen).toBe('PHONES');
+    expect(room.players.map((p) => p.isVip)).toEqual([true]);
+
+    const others = [];
+    for (const nickname of ['لينا', 'رامي', 'هبة']) {
+      const phone = await connect();
+      const joined = await phone.send('room:join', { roomCode: room.code, nickname });
+      assert(joined.ok);
+      others.push({ phone, ...joined.data });
+    }
+    // The VIP runs the lobby: no Mafia without a screen, kicks whoever, picks the game.
+    const mafia = await creator.send('room:mode', { mode: 'MAFIA' });
+    expect(mafia.ok || mafia.error.code).toBe('NOT_ALLOWED');
+    assert((await creator.send('room:kick', { playerId: others[2]!.playerId })).ok);
+    const notVip = await others[0]!.phone.send('room:kick', { playerId: vipId });
+    expect(notVip.ok || notVip.error.code).toBe('NOT_ALLOWED');
+    assert((await creator.send('room:mode', { mode: 'LIAR' })).ok);
+
+    [creator, others[0]!.phone, others[1]!.phone].forEach((p) => autoplay(p));
+    assert((await creator.send('game:start', {})).ok);
+    const final = await creator.waitForRoom((r) => r.phase === 'GAME_OVER', 20_000);
+    expect(final.hostConnected).toBe(false);
+    expect(final.players).toHaveLength(3);
+    // Every phone saw the reveals (they'd have been on the TV).
+    expect(
+      creator.history.some((r) => r.phase === 'MATCHUP_REVEAL' && r.game?.matchup?.result),
+    ).toBe(true);
   });
 
   it('«عن الشلّة»: 3 bots write a fact each, then bluff on each other’s facts to GAME_OVER', async () => {

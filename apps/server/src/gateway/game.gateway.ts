@@ -13,6 +13,7 @@ import {
   type Ack,
   answerSubmitPayloadSchema,
   categoryPickPayloadSchema,
+  createPhonesRoomPayloadSchema,
   type CreateRoomResult,
   emptyPayloadSchema,
   factSubmitPayloadSchema,
@@ -171,22 +172,46 @@ export class GameGateway
     return this.handle(async () => {
       const { roomCode, nickname } = parsePayload(joinRoomPayloadSchema, body);
       this.requireNoSession(socket);
-      const playerId = randomUUID();
-      const playerToken = newSessionToken();
-      const result = this.expectOk(
-        await this.rooms.dispatch(roomCode, {
-          type: 'PLAYER_JOINED',
-          playerId,
-          nickname,
-          tokenHash: hashSessionToken(playerToken),
-          socketId: socket.id,
-        }),
-      );
-      // Join the channel BEFORE broadcasting, so the new player gets the snapshot too.
-      await this.attach(socket, { roomCode, role: 'player', playerId });
-      this.publish(result);
-      return { playerId, playerToken, room: view(result.state) };
+      return this.joinAsPlayer(socket, roomCode, nickname);
     });
+  }
+
+  /** «سهرة بلا تلفزيون»: a room with no host screen, and this phone sits in it first (so it's the VIP). */
+  @SubscribeMessage(clientEvent('room:create-phones'))
+  createPhonesRoom(
+    @ConnectedSocket() socket: AppSocket,
+    @MessageBody() body: unknown,
+  ): Promise<Ack<JoinRoomResult>> {
+    return this.handle(async () => {
+      const { nickname } = parsePayload(createPhonesRoomPayloadSchema, body);
+      this.requireNoSession(socket);
+      // Nobody gets the host token: the room has no host screen to rejoin.
+      const { state } = await this.rooms.createRoom(null, 'PHONES');
+      this.logger.log(`room ${state.code} created (phones only)`);
+      return this.joinAsPlayer(socket, state.code, nickname);
+    });
+  }
+
+  private async joinAsPlayer(
+    socket: AppSocket,
+    roomCode: string,
+    nickname: string,
+  ): Promise<JoinRoomResult> {
+    const playerId = randomUUID();
+    const playerToken = newSessionToken();
+    const result = this.expectOk(
+      await this.rooms.dispatch(roomCode, {
+        type: 'PLAYER_JOINED',
+        playerId,
+        nickname,
+        tokenHash: hashSessionToken(playerToken),
+        socketId: socket.id,
+      }),
+    );
+    // Join the channel BEFORE broadcasting, so the new player gets the snapshot too.
+    await this.attach(socket, { roomCode, role: 'player', playerId });
+    this.publish(result);
+    return { playerId, playerToken, room: view(result.state) };
   }
 
   @SubscribeMessage(clientEvent('player:rejoin'))

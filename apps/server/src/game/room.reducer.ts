@@ -1,3 +1,4 @@
+import type { RoomScreen } from '@sahra/shared';
 import { MAX_PLAYERS } from '@sahra/shared';
 import { commentaryEffects } from './commentary.js';
 import {
@@ -23,7 +24,9 @@ export type ReduceResult =
 export interface CreateRoomInput {
   code: string;
   hostTokenHash: string;
-  hostSocketId: string;
+  /** Null for «سهرة بلا تلفزيون»: no host screen. */
+  hostSocketId: string | null;
+  screen?: RoomScreen;
 }
 
 export function createRoom(input: CreateRoomInput, ctx: RoomContext): RoomState {
@@ -35,6 +38,7 @@ export function createRoom(input: CreateRoomInput, ctx: RoomContext): RoomState 
     vipId: null,
     hostTokenHash: input.hostTokenHash,
     hostSocketId: input.hostSocketId,
+    screen: input.screen ?? 'TV',
     deadline: null,
     mode: 'PARTY',
     liarSource: 'BUILTIN',
@@ -127,7 +131,15 @@ export function reduce(state: RoomState, event: RoomEvent, ctx: RoomContext): Re
     }
 
     case 'PLAYER_KICKED': {
-      if (event.actor.role !== 'host') return err('NOT_ALLOWED', 'Only the host can kick');
+      // No screen: the VIP runs the room, so they can kick (anyone but themselves).
+      const vipKicks =
+        state.screen === 'PHONES' &&
+        event.actor.role === 'player' &&
+        event.actor.playerId === state.vipId &&
+        event.playerId !== state.vipId;
+      if (event.actor.role !== 'host' && !vipKicks) {
+        return err('NOT_ALLOWED', 'Only the host can kick');
+      }
       if (state.phase !== 'LOBBY') return err('NOT_ALLOWED', 'Can only kick in the lobby');
       const target = state.players.find((p) => p.id === event.playerId);
       if (!target) return err('NOT_IN_ROOM', 'Player not in room');
@@ -151,6 +163,10 @@ export function reduce(state: RoomState, event: RoomEvent, ctx: RoomContext): Re
         return err('NOT_ALLOWED', 'Only the host or VIP can pick the game');
       }
       if (state.phase !== 'LOBBY') return err('WRONG_PHASE', 'Pick the game in the lobby');
+      // The Mafia needs a screen for the narrator and the discussion.
+      if (state.screen === 'PHONES' && event.mode === 'MAFIA') {
+        return err('NOT_ALLOWED', 'The Mafia needs a host screen');
+      }
       if (state.mode === event.mode) return unchanged(state);
       return done({ ...state, mode: event.mode }, ctx);
     }
