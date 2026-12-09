@@ -1,4 +1,11 @@
-import type { Ack, AckErrorCode, GameMode, LiarSource, ThemeChoice } from '@sahra/shared';
+import type {
+  Ack,
+  AckErrorCode,
+  GameMode,
+  LiarSource,
+  ThemeChoice,
+  TriviaCategory,
+} from '@sahra/shared';
 import { setRoom } from './room-store';
 import { hostSession, type PlayerSession, playerSession } from './session';
 import { request } from './socket';
@@ -85,6 +92,8 @@ export const restartGame = () => request('game:restart', {});
 export const submitAnswer = (promptId: string, text: string) =>
   request('answer:submit', { promptId, text });
 export const castVote = (answerId: string) => request('vote:cast', { answerId });
+/** «مين الكذّاب؟»: what my question this round is about. */
+export const pickCategory = (category: TriviaCategory) => request('category:pick', { category });
 export const kickPlayer = (playerId: string) => request('room:kick', { playerId });
 export const selectTheme = (theme: ThemeChoice) => request('room:theme', { theme });
 export const selectMode = (mode: GameMode) => request('room:mode', { mode });

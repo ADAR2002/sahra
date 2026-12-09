@@ -1,7 +1,9 @@
-import { blankFact, minPlayersFor } from '@sahra/shared';
+import { blankFact, minPlayersFor, TRIVIA_CATEGORY_IDS, type TriviaCategory } from '@sahra/shared';
+import type { TriviaCard } from './content.js';
 import { type GameError, type GameErrorCode, gameError } from './room.errors.js';
 import type {
   Actor,
+  CategoryPick,
   GameState,
   MatchupAnswer,
   MatchupState,
@@ -32,6 +34,7 @@ export type GameEvent = Extract<
     type:
       | 'GAME_STARTED'
       | 'FACT_SUBMITTED'
+      | 'CATEGORY_PICKED'
       | 'ANSWER_SUBMITTED'
       | 'VOTE_CAST'
       | 'DEADLINE_REACHED'
@@ -114,6 +117,8 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
         matchups: [],
         matchupIndex: 0,
         roundPoints: {},
+        pickerIndex: 0,
+        categoryPicks: [],
       };
       if (group) {
         draft.phase = 'FACT_WRITING';
@@ -163,6 +168,21 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
           fake: event.fake,
         });
         maybeFinishFactWriting(draft, game, step);
+        return CHANGED;
+      });
+
+    case 'CATEGORY_PICKED':
+      return withGame(draft, ctx.now, t, (game, step) => {
+        if (draft.phase !== 'CATEGORY_PICK') return fail('WRONG_PHASE', 'Not picking now');
+        const mine = game.categoryPicks.filter((p) => p.pickerId === event.playerId);
+        if (mine.length === 0) return fail('NOT_ALLOWED', 'Not your turn to pick');
+        const pick = mine.find((p) => p.choice === null);
+        if (!pick) return fail('ALREADY_SUBMITTED', 'Already picked');
+        if (!pick.options.includes(event.category)) {
+          return fail('NOT_ALLOWED', 'That category was not on offer');
+        }
+        pick.choice = event.category;
+        maybeFinishPicking(draft, game, step);
         return CHANGED;
       });
 
@@ -216,7 +236,11 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
             endFactWriting(draft, game, step);
             return CHANGED;
           case 'ROUND_INTRO':
-            beginAnswering(draft, game, step);
+            if (willPick(game)) beginPicking(draft, game, step);
+            else beginAnswering(draft, game, step);
+            return CHANGED;
+          case 'CATEGORY_PICK':
+            endPicking(draft, game, step);
             return CHANGED;
           case 'ANSWERING':
             endAnswering(draft, game, step);
@@ -243,9 +267,11 @@ export function applyGameEvent(draft: RoomState, event: GameEvent, ctx: RoomCont
  */
 export function settleAfterConnectionChange(draft: RoomState, ctx: RoomContext): boolean {
   const before = draft.phase;
-  if (before !== 'FACT_WRITING' && before !== 'ANSWERING' && before !== 'VOTING') return false;
+  const waits = ['FACT_WRITING', 'CATEGORY_PICK', 'ANSWERING', 'VOTING'];
+  if (!waits.includes(before)) return false;
   withGame(draft, ctx.now, ctx.timings ?? DEFAULT_TIMINGS, (game, step) => {
     if (before === 'FACT_WRITING') maybeFinishFactWriting(draft, game, step);
+    else if (before === 'CATEGORY_PICK') maybeFinishPicking(draft, game, step);
     else if (before === 'ANSWERING') maybeFinishAnswering(draft, game, step);
     else maybeFinishVoting(draft, game, step);
     return UNCHANGED;
@@ -304,7 +330,9 @@ function startRound(s: RoomState, game: GameState, round: number, step: Step): v
   game.matchups = [];
   game.matchupIndex = 0;
   game.roundPoints = Object.fromEntries(playerIds.map((id) => [id, 0]));
-  game.prompts = roundPrompts(s, config, game, playerIds, step);
+  // «مين الكذّاب؟»: the questions wait until players have picked what they're about.
+  game.categoryPicks = [];
+  game.prompts = willPick(game) ? [] : roundPrompts(s, config, game, playerIds, step);
   s.phase = 'ROUND_INTRO';
   s.deadline = step.now + step.t.roundIntroMs;
 }
@@ -324,24 +352,12 @@ function roundPrompts(
         authorIds: pair,
         truth: null,
         ownerId: null,
+        category: null,
       }));
     case 'LIAR':
-      // Everyone writes a fake for every question, except for their own fact.
-      return Array.from({ length: config.questions ?? 1 }, () => {
-        const card = drawTrivia(s, game);
-        const ownerId = game.facts?.find((f) => f.id === card.id)?.ownerId ?? null;
-        return {
-          id: step.rng.id(),
-          text: card.question,
-          authorIds: playerIds.filter((id) => id !== ownerId),
-          ownerId,
-          truth: {
-            answer: card.answer,
-            alternates: card.alternates,
-            decoy: step.rng.pick(card.decoys),
-          },
-        };
-      });
+      return Array.from({ length: config.questions ?? 1 }, () =>
+        liarPrompt(game, drawTrivia(s, game), playerIds, step),
+      );
     case 'FINAL':
       return [
         {
@@ -350,9 +366,125 @@ function roundPrompts(
           authorIds: playerIds,
           truth: null,
           ownerId: null,
+          category: null,
         },
       ];
   }
+}
+
+/** One LIAR question: everyone writes a fake for it, except whoever's fact it is. */
+function liarPrompt(
+  game: GameState,
+  card: TriviaCard,
+  playerIds: string[],
+  step: Step,
+): RoundPrompt {
+  const ownerId = game.facts?.find((f) => f.id === card.id)?.ownerId ?? null;
+  return {
+    id: step.rng.id(),
+    text: card.question,
+    authorIds: playerIds.filter((id) => id !== ownerId),
+    ownerId,
+    category: card.category ?? null,
+    truth: {
+      answer: card.answer,
+      alternates: card.alternates,
+      decoy: step.rng.pick(card.decoys),
+    },
+  };
+}
+
+// ── picking categories («مين الكذّاب؟») ──────────────────────────────────
+
+/** How many categories a picker chooses from. */
+const CATEGORY_OPTIONS = 3;
+
+/**
+ * Players pick categories in «مين الكذّاب؟» with built-in questions: every
+ * round is trivia and every question has a category (AI-written packs don't),
+ * and the players aren't writing their own facts.
+ */
+function picksCategories(game: GameState): boolean {
+  return (
+    !game.facts &&
+    game.rounds.every((r) => r.kind === 'LIAR') &&
+    game.triviaDeck.length > 0 &&
+    game.triviaDeck.every((card) => card.category)
+  );
+}
+
+/** Categories with questions this game hasn't asked yet. */
+function categoriesLeft(game: GameState): TriviaCategory[] {
+  const left = new Set(game.triviaDeck.slice(game.triviaIndex).map((card) => card.category));
+  return TRIVIA_CATEGORY_IDS.filter((c) => left.has(c));
+}
+
+/** Does this round start with players picking categories? (Needs at least two to choose from.) */
+function willPick(game: GameState): boolean {
+  return (
+    roundConfig(game).kind === 'LIAR' && picksCategories(game) && categoriesLeft(game).length >= 2
+  );
+}
+
+/**
+ * One pick per question of the round. Pickers take turns around the room
+ * (online players first), and each gets up to three categories that still
+ * have unplayed questions in this game.
+ */
+function offerCategories(s: RoomState, game: GameState, step: Step): CategoryPick[] {
+  const available = categoriesLeft(game);
+  const questions = roundConfig(game).questions ?? 1;
+  const picks: CategoryPick[] = [];
+  for (let q = 0; q < questions; q++) {
+    picks.push({
+      pickerId: nextPicker(s, game, new Set(picks.map((p) => p.pickerId))),
+      options: step.rng.shuffle(available).slice(0, CATEGORY_OPTIONS),
+      choice: null,
+    });
+  }
+  return picks;
+}
+
+/** The next player round the table, skipping the offline and anyone already picking this round. */
+function nextPicker(s: RoomState, game: GameState, taken: Set<string>): string {
+  const n = s.players.length;
+  for (const wantOnline of [true, false]) {
+    for (let i = 0; i < n; i++) {
+      const p = s.players[(game.pickerIndex + i) % n]!;
+      if (taken.has(p.id) || (wantOnline && !isConnected(p))) continue;
+      game.pickerIndex = (game.pickerIndex + i + 1) % n;
+      return p.id;
+    }
+  }
+  // More questions than players: someone picks twice.
+  const p = s.players[game.pickerIndex % n]!;
+  game.pickerIndex = (game.pickerIndex + 1) % n;
+  return p.id;
+}
+
+/** Dealt now, not at the round's start, so the turns go to whoever is online. */
+function beginPicking(s: RoomState, game: GameState, step: Step): void {
+  game.categoryPicks = offerCategories(s, game, step);
+  s.phase = 'CATEGORY_PICK';
+  s.deadline = step.now + step.t.categoryPickMs;
+  maybeFinishPicking(s, game, step); // e.g. every picker is offline
+}
+
+function maybeFinishPicking(s: RoomState, game: GameState, step: Step): void {
+  const pickerIds = [...new Set(game.categoryPicks.map((p) => p.pickerId))];
+  const pickedAll = (id: string) =>
+    game.categoryPicks.every((p) => p.pickerId !== id || p.choice !== null);
+  if (everyConnectedDone(s, pickerIds, pickedAll)) endPicking(s, game, step);
+}
+
+/** Whoever didn't pick in time gets a category at random; then the questions are drawn. */
+function endPicking(s: RoomState, game: GameState, step: Step): void {
+  const playerIds = s.players.map((p) => p.id);
+  game.prompts = game.categoryPicks.map((pick) => {
+    pick.choice ??= step.rng.pick(pick.options);
+    return liarPrompt(game, drawTrivia(s, game, pick.choice), playerIds, step);
+  });
+  beginAnswering(s, game, step);
 }
 
 function beginAnswering(s: RoomState, game: GameState, step: Step): void {
@@ -406,6 +538,7 @@ function endAnswering(s: RoomState, game: GameState, step: Step): void {
         promptId: prompt.id,
         prompt: prompt.text,
         ownerId: null,
+        category: null,
         answers: step.rng.shuffle(answers),
         voterIds:
           kind === 'PAIRS' ? playerIds.filter((id) => !prompt.authorIds.includes(id)) : playerIds,
@@ -465,6 +598,7 @@ function liarMatchup(
     promptId: prompt.id,
     prompt: prompt.text,
     ownerId: owner,
+    category: prompt.category,
     answers: step.rng.shuffle(answers),
     voterIds: playerIds.filter((id) => id !== owner),
     votes: {},
@@ -587,8 +721,20 @@ function drawPrompt(s: RoomState, game: GameState): string {
   return card.text;
 }
 
-function drawTrivia(s: RoomState, game: GameState) {
-  const card = game.triviaDeck[game.triviaIndex % game.triviaDeck.length]!;
+/**
+ * The next question in the deck. With a category, the next one of that
+ * category is swapped forward first (the rest keep their order); if the
+ * category has run out this game, it's simply the next question.
+ */
+function drawTrivia(s: RoomState, game: GameState, category?: TriviaCategory) {
+  const deck = game.triviaDeck;
+  if (category) {
+    const at = deck.findIndex((c, i) => i >= game.triviaIndex && c.category === category);
+    if (at > game.triviaIndex) {
+      [deck[game.triviaIndex], deck[at]] = [deck[at]!, deck[game.triviaIndex]!];
+    }
+  }
+  const card = deck[game.triviaIndex % deck.length]!;
   game.triviaIndex++;
   // The players' own facts are one-offs: nothing to remember.
   if (!game.facts) markAsked(s, game.triviaPackId, card.id);

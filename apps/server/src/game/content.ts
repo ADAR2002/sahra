@@ -1,4 +1,4 @@
-import type { PackSource } from '@sahra/shared';
+import type { PackSource, TriviaCategory } from '@sahra/shared';
 
 /** The blank in a prompt, styled specially on screen: "اللي بدو يزوّر ___". */
 export const BLANK = '___';
@@ -31,6 +31,8 @@ export interface TriviaCard {
   alternates: string[];
   /** Convincing fakes written ahead of time. One joins the options as the AI's lie. */
   decoys: string[];
+  /** Built-in questions only: lets a player pick what the next question is about. */
+  category?: TriviaCategory;
 }
 
 export interface TriviaPack {

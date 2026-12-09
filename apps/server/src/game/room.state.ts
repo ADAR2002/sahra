@@ -7,6 +7,7 @@ import type {
   RoomPhase,
   SessionEndReason,
   ThemeChoice,
+  TriviaCategory,
 } from '@sahra/shared';
 import type { PackSource } from '@sahra/shared';
 import type { PromptCard, PromptPack, TriviaCard, TriviaPack } from './content.js';
@@ -23,9 +24,10 @@ import type { Timings } from './timings.js';
  *  5 = Mafia: mode, mafia.
  *  6 = «مين الكذّاب؟» mode: the game's rounds, trivia title, askedTrivia.
  *  7 = askedTrivia → askedContent (prompts too).
- *  8 = «عن الشلّة»: liarSource, the players' facts, questions about a player.)
+ *  8 = «عن الشلّة»: liarSource, the players' facts, questions about a player.
+ *  9 = picking categories: pickerIndex, categoryPicks, a category per prompt.)
  */
-export const ROOM_SCHEMA = 8;
+export const ROOM_SCHEMA = 9;
 
 /**
  * Server-side truth about a room. This is what lives in Redis.
@@ -111,6 +113,17 @@ export interface GameState {
   matchupIndex: number;
   /** Points earned this round, by player id. */
   roundPoints: Record<string, number>;
+  /** «مين الكذّاب؟»: who picks the next category (an index that walks around the players). */
+  pickerIndex: number;
+  /** CATEGORY_PICK: this round's picks, one per question, in order. Empty if nobody picks. */
+  categoryPicks: CategoryPick[];
+}
+
+export interface CategoryPick {
+  pickerId: string;
+  /** What they were offered: only these may be picked. */
+  options: TriviaCategory[];
+  choice: TriviaCategory | null;
 }
 
 /** «عن الشلّة»: one player's true fact, already blanked. Secret until it's played. */
@@ -136,6 +149,8 @@ export interface RoundPrompt {
   truth: { answer: string; alternates: string[]; decoy: string } | null;
   /** «عن الشلّة»: whose fact this is. They don't write a lie for it or vote on it. */
   ownerId: string | null;
+  /** What it's about, if the question was picked by category. */
+  category: TriviaCategory | null;
 }
 
 export interface Submission {
@@ -149,6 +164,7 @@ export interface MatchupState {
   prompt: string;
   /** «عن الشلّة»: whose fact this is (see RoundPrompt). */
   ownerId: string | null;
+  category: TriviaCategory | null;
   /** Shuffled. PAIRS keeps a missing answer as text: null (shown as "didn't answer"). */
   answers: MatchupAnswer[];
   /** Who may vote. */
@@ -214,6 +230,7 @@ export type RoomEvent =
       trivia: TriviaPack;
     }
   | { type: 'ANSWER_SUBMITTED'; playerId: string; promptId: string; text: string }
+  | { type: 'CATEGORY_PICKED'; playerId: string; category: TriviaCategory }
   /** «عن الشلّة»: a player's fact (whole sentence), the part to hide, and their lie for it. */
   | { type: 'FACT_SUBMITTED'; playerId: string; text: string; hidden: string; fake: string }
   | { type: 'VOTE_CAST'; playerId: string; answerId: string }

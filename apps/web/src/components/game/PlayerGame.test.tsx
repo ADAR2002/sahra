@@ -1,13 +1,14 @@
 import type { MeView, RoomView } from '@sahra/shared';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { castVote, submitAnswer, submitFact } from '../../lib/room-actions';
+import { castVote, pickCategory, submitAnswer, submitFact } from '../../lib/room-actions';
 import { PlayerGame } from './PlayerGame';
 
 vi.mock('../../lib/room-actions', () => ({
   submitAnswer: vi.fn(() => Promise.resolve({ ok: true, data: null })),
   castVote: vi.fn(() => Promise.resolve({ ok: true, data: null })),
   submitFact: vi.fn(() => Promise.resolve({ ok: true, data: null })),
+  pickCategory: vi.fn(() => Promise.resolve({ ok: true, data: null })),
   restartGame: vi.fn(() => Promise.resolve({ ok: true, data: null })),
 }));
 
@@ -45,6 +46,7 @@ function room(patch: Partial<RoomView>): RoomView {
       roundPoints: null,
       pack: { title: 'TEST', source: 'static' },
       groupFacts: false,
+      categoryPicks: null,
     },
     ...patch,
   };
@@ -63,8 +65,14 @@ describe('PlayerGame: answering', () => {
   beforeEach(() => vi.clearAllMocks());
 
   const prompts = [
-    { promptId: 'p1', text: 'الجار قبل ___', answer: null, aboutPlayerId: null },
-    { promptId: 'p2', text: 'اسم مسلسل شامي جديد: ___', answer: null, aboutPlayerId: null },
+    { promptId: 'p1', text: 'الجار قبل ___', answer: null, aboutPlayerId: null, category: null },
+    {
+      promptId: 'p2',
+      text: 'اسم مسلسل شامي جديد: ___',
+      answer: null,
+      aboutPlayerId: null,
+      category: null,
+    },
   ];
 
   it('shows the first unanswered prompt and sends the trimmed answer', async () => {
@@ -149,6 +157,7 @@ describe('PlayerGame: voting', () => {
   const matchup = {
     prompt: 'الجار قبل ___',
     aboutPlayerId: null,
+    category: null,
     answers: [
       { id: 'x1', text: 'الدار', reveal: null },
       { id: 'x2', text: 'الغاز', reveal: null },
@@ -212,7 +221,13 @@ describe('PlayerGame: مين الكذّاب', () => {
 
   const liarGame = { ...room({}).game!, round: 2, roundKind: 'LIAR' as const, multiplier: 2 };
   const prompts = [
-    { promptId: 'q1', text: 'الأخطبوط عندو ___ قلوب', answer: null, aboutPlayerId: null },
+    {
+      promptId: 'q1',
+      text: 'الأخطبوط عندو ___ قلوب',
+      answer: null,
+      aboutPlayerId: null,
+      category: null,
+    },
   ];
 
   it('asks for a believable fake, and says so when it is the truth', async () => {
@@ -232,6 +247,7 @@ describe('PlayerGame: مين الكذّاب', () => {
     const matchup = {
       prompt: 'الأخطبوط عندو ___ قلوب',
       aboutPlayerId: null,
+      category: null,
       answers: [
         { id: 'm1', text: '3', reveal: null },
         { id: 'm2', text: '5', reveal: null },
@@ -269,6 +285,7 @@ describe('PlayerGame: مين الكذّاب', () => {
     const matchup = {
       prompt: 'الأخطبوط عندو ___ قلوب',
       aboutPlayerId: null,
+      category: null,
       answers: [
         { id: 'm1', text: '3', reveal: reveal('TRUTH', [], ['a'], 400) },
         { id: 'm2', text: '5', reveal: reveal('PLAYER', ['a'], ['b'], 200) },
@@ -349,7 +366,13 @@ describe('PlayerGame: «عن الشلّة»', () => {
         room={answering}
         me={me({
           prompts: [
-            { promptId: 'q', text: 'B ركب جمل ___ مرات', answer: null, aboutPlayerId: 'b' },
+            {
+              promptId: 'q',
+              text: 'B ركب جمل ___ مرات',
+              answer: null,
+              aboutPlayerId: 'b',
+              category: null,
+            },
           ],
         })}
         meId="a"
@@ -371,6 +394,7 @@ describe('PlayerGame: «عن الشلّة»', () => {
         matchup: {
           prompt: 'A ركب جمل ___ مرات',
           aboutPlayerId: 'a',
+          category: null,
           answers: [],
           votedPlayerIds: [],
           voterCount: 2,
@@ -386,5 +410,69 @@ describe('PlayerGame: «عن الشلّة»', () => {
       />,
     );
     expect(screen.getByText('هاد السؤال عنك!')).toBeInTheDocument();
+  });
+});
+
+describe('PlayerGame: picking a category', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const picking = (choiceOfA: 'FOOD' | null = null) =>
+    room({
+      phase: 'CATEGORY_PICK',
+      mode: 'LIAR',
+      game: {
+        ...room({}).game!,
+        roundKind: 'LIAR',
+        categoryPicks: [
+          { pickerId: 'a', options: ['ANIMALS', 'FOOD', 'WORLD'], choice: choiceOfA },
+          { pickerId: 'b', options: ['BODY', 'FOOD', 'SCIENCE'], choice: null },
+        ],
+      },
+    });
+
+  it('my turn: three big buttons, and a tap picks', async () => {
+    render(<PlayerGame room={picking()} me={me({ phase: 'CATEGORY_PICK' })} meId="a" />);
+    expect(screen.getByText(/دورك/)).toBeInTheDocument();
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      expect.stringContaining('حيوانات'),
+      expect.stringContaining('أكل ونباتات'),
+      expect.stringContaining('العالم'),
+    ]);
+    fireEvent.click(buttons[1]!);
+    await waitFor(() => expect(pickCategory).toHaveBeenCalledWith('FOOD'));
+  });
+
+  it('after picking, or when it is not my turn: who we are waiting for', () => {
+    const { rerender } = render(
+      <PlayerGame room={picking('FOOD')} me={me({ phase: 'CATEGORY_PICK' })} meId="a" />,
+    );
+    expect(screen.getByText('اخترت: أكل ونباتات')).toBeInTheDocument();
+    expect(screen.getByText(/ناطرين B/)).toBeInTheDocument();
+    rerender(<PlayerGame room={picking()} me={me({ phase: 'CATEGORY_PICK' })} meId="c" />);
+    expect(screen.getByText('عم يختاروا نوع الأسئلة')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('shows the category over the question', () => {
+    const answering = room({ mode: 'LIAR', game: { ...room({}).game!, roundKind: 'LIAR' } });
+    render(
+      <PlayerGame
+        room={answering}
+        me={me({
+          prompts: [
+            {
+              promptId: 'q',
+              text: 'الأخطبوط عندو ___ قلوب',
+              answer: null,
+              aboutPlayerId: null,
+              category: 'ANIMALS',
+            },
+          ],
+        })}
+        meId="a"
+      />,
+    );
+    expect(screen.getByText('🦁 حيوانات')).toBeInTheDocument();
   });
 });

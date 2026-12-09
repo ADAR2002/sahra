@@ -1,7 +1,7 @@
 import type { Ack } from './ack.js';
 import type { CommentaryLine } from './commentary.js';
 import type { FactSubmitPayload, RoomLiarSourcePayload } from './facts.js';
-import type { RoomThemePayload } from './content.js';
+import type { CategoryPickPayload, RoomThemePayload } from './content.js';
 import type { MafiaNightPayload, MafiaVotePayload } from './mafia.js';
 import type { RoomModePayload } from './modes.js';
 import type { MeView, RoomView, SessionEndReason } from './room.js';
@@ -49,6 +49,8 @@ export interface ClientToServerEvents {
   'player:rejoin': (payload: PlayerRejoinPayload, ack: (res: Ack<RoomView>) => void) => void;
   'room:leave': (payload: EmptyPayload, ack: (res: Ack) => void) => void;
   'answer:submit': (payload: AnswerSubmitPayload, ack: (res: Ack) => void) => void;
+  /** «مين الكذّاب؟»: what my question this round is about (one of the options offered). */
+  'category:pick': (payload: CategoryPickPayload, ack: (res: Ack) => void) => void;
   'vote:cast': (payload: VoteCastPayload, ack: (res: Ack) => void) => void;
   /** «عن الشلّة»: this player's true fact, the part to hide, and their lie for it. */
   'fact:submit': (payload: FactSubmitPayload, ack: (res: Ack) => void) => void;

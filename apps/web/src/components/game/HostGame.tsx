@@ -8,6 +8,7 @@ import { Countdown } from '../Countdown';
 import { CountUp } from '../CountUp';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { PromptText } from '../PromptText';
+import { CategoryChip, categoryInfo } from './CategoryChip';
 import { HostCommentary } from './HostCommentary';
 import {
   MEDALS,
@@ -35,6 +36,49 @@ export function HostGame({ room }: { room: RoomView }) {
             شي حقيقي بس ما حدا بيصدّقو… وبعدين منشوف مين بيعرف رفقاتو منيح
           </p>
           <PlayersDone room={room} doneIds={game.answeredPlayerIds} />
+        </Stage>
+      );
+
+    case 'CATEGORY_PICK':
+      return (
+        <Stage>
+          <Countdown deadline={room.deadline} tick />
+          <h1 className="text-6xl font-extrabold">مين بيختار نوع السؤال؟ 🎯</h1>
+          <ul className="flex flex-col gap-5">
+            {(game.categoryPicks ?? []).map((pick, i) => {
+              const picker = playerById(room, pick.pickerId);
+              return (
+                <li
+                  key={i}
+                  className="flex items-center gap-5 rounded-3xl bg-indigo-900/60 px-8 py-4"
+                >
+                  {picker && <PlayerAvatar player={picker} size="sm" />}
+                  <span className="w-40 truncate text-start text-3xl font-bold">
+                    {picker?.nickname}
+                  </span>
+                  {pick.options.map((id) => {
+                    const c = categoryInfo(id);
+                    const chosen = pick.choice === id;
+                    return (
+                      <span
+                        key={id}
+                        className={`rounded-full px-5 py-2 text-2xl font-bold transition ${
+                          chosen
+                            ? 'scale-110 bg-amber-400 text-indigo-950'
+                            : pick.choice
+                              ? 'bg-indigo-900 text-indigo-500 opacity-50'
+                              : 'bg-indigo-800 text-indigo-100'
+                        }`}
+                      >
+                        {c.emoji} {c.title}
+                      </span>
+                    );
+                  })}
+                  {!pick.choice && <span className="animate-pulse text-2xl">🤔</span>}
+                </li>
+              );
+            })}
+          </ul>
         </Stage>
       );
 
@@ -133,6 +177,11 @@ function MatchupScreen({
         <p className="flex items-center justify-center gap-3 text-3xl font-bold text-amber-300">
           <PlayerAvatar player={about} size="sm" />
           معلومة عن «{about.nickname}»
+        </p>
+      )}
+      {matchup.category && (
+        <p className="text-center text-2xl">
+          <CategoryChip category={matchup.category} />
         </p>
       )}
       <PromptText text={matchup.prompt} className="text-center text-5xl" />

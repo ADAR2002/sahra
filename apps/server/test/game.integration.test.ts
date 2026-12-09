@@ -1,4 +1,4 @@
-import { ANSWER_MAX_LENGTH, type MeView, type RoomPhase } from '@sahra/shared';
+import { ANSWER_MAX_LENGTH, type MeView, type RoomPhase, type RoomView } from '@sahra/shared';
 import { afterAll, afterEach, assert, beforeAll, describe, expect, it } from 'vitest';
 import { startServer, TestClient, type TestServer } from './helpers.js';
 
@@ -132,6 +132,56 @@ describe('a full game (integration)', () => {
       [3, 1],
     ]);
     expect(final.players.reduce((sum, p) => sum + p.score, 0)).toBeGreaterThan(0);
+  });
+
+  it('«مين الكذّاب؟»: players take turns picking categories, and get questions from them', async () => {
+    const { host, phones } = await setup(['سامي', 'لينا', 'رامي']);
+    const picked: string[] = [];
+    for (const { phone, playerId } of phones) {
+      autoplay(phone);
+      phone.socket.on('room:state', (room: RoomView) => {
+        const mine = room.game?.categoryPicks?.find((p) => p.pickerId === playerId && !p.choice);
+        if (room.phase !== 'CATEGORY_PICK' || !mine) return;
+        const category = mine.options.at(-1)!;
+        // Updates can arrive before our pick lands: only count the one the server took.
+        void phone.send('category:pick', { category }).then((res) => {
+          if (res.ok) picked.push(category);
+        });
+      });
+    }
+    assert((await phones[0]!.phone.send('room:mode', { mode: 'LIAR' })).ok);
+    await host.waitForRoom((r) => r.mode === 'LIAR');
+    assert((await host.send('game:start', {})).ok);
+
+    // Somebody whose turn it isn't can't pick.
+    const picking = await host.waitForRoom((r) => r.phase === 'CATEGORY_PICK');
+    const idle = phones.find(
+      (p) => !picking.game!.categoryPicks!.some((c) => c.pickerId === p.playerId),
+    );
+    if (idle) {
+      const res = await idle.phone.send('category:pick', { category: 'FOOD' });
+      expect(res.ok || res.error.code).toMatch(/NOT_ALLOWED|WRONG_PHASE/);
+    }
+
+    await host.waitForRoom((r) => r.phase === 'GAME_OVER', 20_000);
+    const pickers = host.history
+      .filter((r) => r.phase === 'CATEGORY_PICK')
+      .flatMap((r) => r.game!.categoryPicks!.map((p) => `${r.game!.round}:${p.pickerId}`));
+    // 3 + 3 + 1 picks, everyone at least twice.
+    const perRound = new Set(pickers);
+    expect(perRound.size).toBe(7);
+    // The questions came out in the picked categories, in order.
+    const asked: string[] = [];
+    let last = '';
+    for (const r of host.history) {
+      const m = r.game?.matchup;
+      const key = `${r.game?.round}:${r.game?.matchupIndex}`;
+      if (m && key !== last) {
+        asked.push(m.category!);
+        last = key;
+      }
+    }
+    expect(asked.sort()).toEqual([...picked].sort());
   });
 
   it('«عن الشلّة»: 3 bots write a fact each, then bluff on each other’s facts to GAME_OVER', async () => {

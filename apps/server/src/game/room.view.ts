@@ -67,6 +67,14 @@ function toGameView(state: RoomState, game: GameState): GameView {
     matchupIndex: game.matchupIndex,
     matchupCount: game.matchups.length,
     roundPoints: showRoundPoints ? { ...game.roundPoints } : null,
+    categoryPicks:
+      state.phase === 'CATEGORY_PICK'
+        ? game.categoryPicks.map((p) => ({
+            pickerId: p.pickerId,
+            options: [...p.options],
+            choice: p.choice,
+          }))
+        : null,
   };
 }
 
@@ -90,6 +98,7 @@ function toMatchupView(m: MatchupState, revealed: boolean): MatchupView {
   return {
     prompt: m.prompt,
     aboutPlayerId: m.ownerId,
+    category: m.category,
     answers: m.answers.map((a) => ({
       id: a.id,
       text: a.text,
@@ -132,6 +141,7 @@ export function toMeView(state: RoomState, playerId: string): MeView {
           game.submissions.find((s) => s.authorId === playerId && s.promptId === p.id)?.text ??
           null,
         aboutPlayerId: p.ownerId,
+        category: p.category,
       }));
   }
   if (state.phase === 'VOTING') {

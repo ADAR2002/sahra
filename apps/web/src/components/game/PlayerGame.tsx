@@ -1,9 +1,16 @@
-import { ANSWER_MAX_LENGTH, answerTextSchema, type MeView, type RoomView } from '@sahra/shared';
+import {
+  ANSWER_MAX_LENGTH,
+  answerTextSchema,
+  type MeView,
+  type RoomView,
+  type TriviaCategory,
+} from '@sahra/shared';
 import { type FormEvent, type KeyboardEvent, type ReactNode, useState } from 'react';
 import { useBuzz } from '../../hooks/useDevice';
 import { errorMessage } from '../../lib/errors';
-import { castVote, restartGame, submitAnswer } from '../../lib/room-actions';
+import { castVote, pickCategory, restartGame, submitAnswer } from '../../lib/room-actions';
 import { Countdown } from '../Countdown';
+import { CategoryChip, categoryInfo } from './CategoryChip';
 import { FactForm } from './FactForm';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { PromptText } from '../PromptText';
@@ -25,6 +32,8 @@ export function PlayerGame({
   const mine = me?.playerId === meId ? me : null;
   const needsYou =
     (room.phase === 'FACT_WRITING' && !(game?.answeredPlayerIds.includes(meId) ?? true)) ||
+    (room.phase === 'CATEGORY_PICK' &&
+      !!game?.categoryPicks?.some((p) => p.pickerId === meId && p.choice === null)) ||
     (room.phase === 'ANSWERING' && (mine?.prompts.some((p) => p.answer === null) ?? false)) ||
     (room.phase === 'VOTING' && !!mine?.voting?.canVote && !mine.voting.myVote);
   useBuzz(needsYou);
@@ -65,6 +74,34 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
           <FactForm />
         </>
       );
+
+    case 'CATEGORY_PICK': {
+      const picks = game.categoryPicks ?? [];
+      const myTurn = picks.find((p) => p.pickerId === meId && p.choice === null);
+      if (myTurn) {
+        return (
+          <>
+            <Countdown deadline={room.deadline} size="sm" />
+            <CategoryButtons options={myTurn.options} />
+          </>
+        );
+      }
+      const waitingFor = picks.filter((p) => p.choice === null).map((p) => nameOf(p.pickerId));
+      const mine = picks.find((p) => p.pickerId === meId)?.choice;
+      if (mine) {
+        const c = categoryInfo(mine);
+        return (
+          <Message emoji={c.emoji} title={`اخترت: ${c.title}`}>
+            {waitingFor.length > 0 && `ناطرين ${waitingFor.join('، ')}…`}
+          </Message>
+        );
+      }
+      return (
+        <Message emoji="🎯" title="عم يختاروا نوع الأسئلة">
+          {waitingFor.join('، ')}
+        </Message>
+      );
+    }
 
     case 'ROUND_INTRO':
       return (
@@ -111,6 +148,7 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
               سؤال {index + 1} من {me.prompts.length}
             </p>
           )}
+          <CategoryChip category={prompt.category} />
           {prompt.aboutPlayerId && (
             <p className="text-xl font-bold text-amber-300">
               معلومة عن «{nameOf(prompt.aboutPlayerId)}» 👀
@@ -152,6 +190,7 @@ function PhaseView({ room, me, meId }: { room: RoomView; me: MeView | null; meId
           <VoteButtons
             liar={game.roundKind === 'LIAR'}
             about={matchup.aboutPlayerId && nameOf(matchup.aboutPlayerId)}
+            category={matchup.category}
             prompt={matchup.prompt}
             options={matchup.answers.filter((a) => a.text !== null && a.id !== voting.myAnswerId)}
           />
@@ -263,8 +302,10 @@ function VoteButtons({
   options,
   liar,
   about,
+  category = null,
 }: {
   liar: boolean;
+  category?: TriviaCategory | null;
   /** «عن الشلّة»: whose fact this is. */
   about?: string | null;
   prompt: string;
@@ -283,6 +324,11 @@ function VoteButtons({
   return (
     <div className="flex w-full flex-col gap-4">
       {about && <p className="text-center font-bold text-amber-300">معلومة عن «{about}»</p>}
+      {category && (
+        <p className="text-center">
+          <CategoryChip category={category} />
+        </p>
+      )}
       <PromptText text={prompt} className="text-center text-lg text-indigo-200" />
       <p className="text-center text-2xl font-extrabold">
         {liar ? 'وين الجواب الصح؟ 🕵️' : 'شو الأهضم؟'}
@@ -298,6 +344,47 @@ function VoteButtons({
           {option.text}
         </button>
       ))}
+      {error && (
+        <p role="alert" className="text-center text-rose-300">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** «مين الكذّاب؟»: my turn to pick what my question is about. */
+function CategoryButtons({ options }: { options: TriviaCategory[] }) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const onPick = async (category: TriviaCategory) => {
+    setBusy(true);
+    const res = await pickCategory(category);
+    setBusy(false);
+    if (!res.ok) setError(errorMessage(res.error.code));
+  };
+
+  return (
+    <div className="flex w-full flex-col gap-4">
+      <h1 className="text-center text-3xl font-extrabold">دورك! نقّي نوع السؤال 🎯</h1>
+      {options.map((id) => {
+        const c = categoryInfo(id);
+        return (
+          <button
+            key={id}
+            type="button"
+            disabled={busy}
+            onClick={() => void onPick(id)}
+            className="flex items-center gap-4 rounded-2xl bg-indigo-800 px-5 py-5 text-2xl font-extrabold active:bg-amber-400 active:text-indigo-950 disabled:opacity-50"
+          >
+            <span className="text-4xl" aria-hidden="true">
+              {c.emoji}
+            </span>
+            {c.title}
+          </button>
+        );
+      })}
       {error && (
         <p role="alert" className="text-center text-rose-300">
           {error}

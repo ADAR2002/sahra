@@ -12,6 +12,7 @@ import {
 import {
   type Ack,
   answerSubmitPayloadSchema,
+  categoryPickPayloadSchema,
   type CreateRoomResult,
   emptyPayloadSchema,
   factSubmitPayloadSchema,
@@ -244,6 +245,20 @@ export class GameGateway
         playerId: session.playerId,
         promptId,
         text,
+      });
+      return null;
+    });
+  }
+
+  @SubscribeMessage(clientEvent('category:pick'))
+  pickCategory(@ConnectedSocket() socket: AppSocket, @MessageBody() body: unknown): Promise<Ack> {
+    return this.handle(async () => {
+      const { category } = parsePayload(categoryPickPayloadSchema, body);
+      const session = this.requirePlayer(socket);
+      await this.run(session.roomCode, {
+        type: 'CATEGORY_PICKED',
+        playerId: session.playerId,
+        category,
       });
       return null;
     });

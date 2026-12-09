@@ -1,3 +1,4 @@
+import { TRIVIA_CATEGORY_IDS } from '@sahra/shared';
 import { describe, expect, it } from 'vitest';
 import { BLANK } from '../game/content.js';
 import { sameAnswer } from '../game/normalize.js';
@@ -9,8 +10,21 @@ describe('Syrian trivia pack', () => {
 
   it('has plenty of questions for many games before any repeats', () => {
     expect(questions.length).toBeGreaterThanOrEqual(10 * triviaQuestionsIn(PARTY_ROUNDS));
-    // 80 questions: eleven «مين الكذّاب؟» games before one repeats.
-    expect(questions.length).toBeGreaterThanOrEqual(11 * triviaQuestionsIn(LIAR_ROUNDS));
+    // 95 questions: thirteen «مين الكذّاب؟» games before one repeats.
+    expect(questions.length).toBeGreaterThanOrEqual(13 * triviaQuestionsIn(LIAR_ROUNDS));
+  });
+
+  it('every question has a category, and every category is worth picking', () => {
+    const counts = new Map<string, number>();
+    for (const q of questions) {
+      expect(q.category, q.question).toBeDefined();
+      counts.set(q.category!, (counts.get(q.category!) ?? 0) + 1);
+    }
+    expect([...counts.keys()].sort()).toEqual([...TRIVIA_CATEGORY_IDS].sort());
+    // At least two whole games' worth each, so a favourite isn't used up at once.
+    for (const [category, n] of counts) {
+      expect(n, category).toBeGreaterThanOrEqual(2 * triviaQuestionsIn(LIAR_ROUNDS) - 1);
+    }
   });
 
   it('every question has exactly one blank, a unique id and unique text', () => {

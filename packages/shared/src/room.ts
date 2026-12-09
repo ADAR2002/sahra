@@ -1,4 +1,4 @@
-import type { PackSource, ThemeChoice } from './content.js';
+import type { PackSource, ThemeChoice, TriviaCategory } from './content.js';
 import type { LiarSource } from './facts.js';
 import type { MafiaMeView, MafiaView } from './mafia.js';
 import type { GameMode } from './modes.js';
@@ -18,6 +18,8 @@ export const ANSWER_MAX_LENGTH = 60;
  * Party («سهرة الضحك») and «مين الكذّاب؟» (same phases, different rounds):
  *   LOBBY → ROUND_INTRO → ANSWERING → (VOTING → MATCHUP_REVEAL)×N → ROUND_RESULTS
  *         → next ROUND_INTRO … → GAME_OVER → (play again) LOBBY
+ * «مين الكذّاب؟» with built-in questions: after each ROUND_INTRO, players pick
+ * what the round's questions are about (CATEGORY_PICK), then ANSWERING.
  * «مين الكذّاب؟ عن الشلّة» first lets everyone write a fact about themselves:
  *   LOBBY → FACT_WRITING → ROUND_INTRO → … (as above)
  * Mafia («مافيا الحارة»):
@@ -28,6 +30,7 @@ export type RoomPhase =
   | 'LOBBY'
   | 'FACT_WRITING'
   | 'ROUND_INTRO'
+  | 'CATEGORY_PICK'
   | 'ANSWERING'
   | 'VOTING'
   | 'MATCHUP_REVEAL'
@@ -107,12 +110,24 @@ export interface GameView {
   matchupCount: number;
   /** ROUND_RESULTS / GAME_OVER: points earned this round, by player id. */
   roundPoints: Record<string, number> | null;
+  /** CATEGORY_PICK: one per question of the round, in order. Null in other phases. */
+  categoryPicks: CategoryPickView[] | null;
+}
+
+/** «مين الكذّاب؟»: a player picks what one question is about, from a few on offer. */
+export interface CategoryPickView {
+  pickerId: string;
+  options: TriviaCategory[];
+  /** Null until they pick (or time runs out). */
+  choice: TriviaCategory | null;
 }
 
 export interface MatchupView {
   prompt: string;
   /** «عن الشلّة»: the player this fact is about (they wrote it). Null for built-in questions. */
   aboutPlayerId: string | null;
+  /** What the question is about, when a player picked it. */
+  category: TriviaCategory | null;
   /** Shuffled, so screen position doesn't give away who wrote what. */
   answers: AnswerView[];
   /** Who has voted (not for what) so the screen can show progress. */
@@ -166,6 +181,7 @@ export interface MeView {
     answer: string | null;
     /** «عن الشلّة»: whose fact this is. */
     aboutPlayerId: string | null;
+    category: TriviaCategory | null;
   }[];
   /** VOTING: what this player may do. Null outside VOTING. */
   voting: {

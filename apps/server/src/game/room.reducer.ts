@@ -170,6 +170,7 @@ export function reduce(state: RoomState, event: RoomEvent, ctx: RoomContext): Re
     case 'GAME_RESTARTED':
     case 'ANSWER_SUBMITTED':
     case 'FACT_SUBMITTED':
+    case 'CATEGORY_PICKED':
     case 'VOTE_CAST':
       return applyOnCopy(state, ctx, (draft) => applyGameEvent(draft, event, ctx));
 
@@ -216,6 +217,7 @@ function err(code: GameError['code'], message: string): ReduceResult {
 function settle(state: RoomState, ctx: RoomContext): RoomState {
   const waits =
     state.phase === 'FACT_WRITING' ||
+    state.phase === 'CATEGORY_PICK' ||
     state.phase === 'ANSWERING' ||
     state.phase === 'VOTING' ||
     state.phase === 'MAFIA_ROLES' ||

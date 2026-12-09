@@ -5,6 +5,7 @@ import { roundEmoji, roundHint, roundTitle } from './game-utils';
 const game = (patch: Partial<GameView>): GameView => ({
   pack: { title: 'T', source: 'static' },
   groupFacts: false,
+  categoryPicks: null,
   round: 1,
   roundCount: 3,
   roundKind: 'LIAR',

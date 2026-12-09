@@ -3,8 +3,9 @@
 An Arabic (Syrian dialect), AI-powered party game for gatherings. One shared screen shows the game;
 everyone plays from their phone's browser. No installs, no accounts.
 
-> Status: **Phase 9: free without AI.** Built-in content per theme, no repeats, and «مين الكذّاب؟
-> عن الشلّة» where the players write the questions about themselves (see
+> Status: **Phase 9: free without AI.** Built-in content per theme, no repeats, players pick the
+> category of each «مين الكذّاب؟» question, and «مين الكذّاب؟ عن الشلّة» where the players write the
+> questions about themselves (see
 > [Playing for free](#playing-for-free-the-built-in-content)). The lobby offers three games: the
 > party game below, the trivia bluff game on its own (see
 > [«مين الكذّاب؟» mode](#مين-الكذّاب-mode)), or a social-deduction game with secret roles (see
@@ -123,8 +124,8 @@ the content written into the code:
 - **«سهرة الضحك»:** one built-in pack per lobby theme (`src/content/prompts.ar.ts` and
   `prompts.themes.ar.ts`), 25 to 65 prompts each, so the theme picked in the lobby counts.
   "Random" picks a theme the room hasn't played yet.
-- **«مين الكذّاب؟»:** 80 trivia questions (`trivia.ar.ts`, plus `trivia.more.ar.ts`: 50 written
-  in Phase 9 that still need a human fact-check).
+- **«مين الكذّاب؟»:** 95 trivia questions in five categories (`trivia.ar.ts`, plus
+  `trivia.more.ar.ts`: 65 written in Phase 9 that still need a human fact-check).
 - **No repeats:** a room remembers every prompt and question it played (`askedContent`, keyed
   `packId/itemId`) and deals the unplayed ones first, in both games.
 - The AI host «الحكواتي» says ready-made lines.
@@ -217,10 +218,30 @@ rules and points (see above); only the list of rounds changes (`roundsFor(mode)`
 - **Time to write** grows with the questions: 15s plus 15s per question (`liarAnsweringBaseMs`,
   `liarAnsweringPerQuestionMs`).
 - **No repeats on "play again".** The room remembers which questions it has asked
-  (`askedContent`, see above). A new game deals the unasked questions first, so the 80 built-in
-  questions last eleven games before one comes back.
+  (`askedContent`, see above). A new game deals the unasked questions first, so the 95 built-in
+  questions last thirteen games before one comes back.
 - No prompt pack is played, so the theme picker is hidden and the screen names the trivia pack.
   In its place the lobby asks «منين الأسئلة؟»: 📚 built-in questions or 👥 «عن الشلّة».
+
+### Picking the category
+
+```
+ROUND_INTRO → CATEGORY_PICK → ANSWERING → …
+```
+
+With the built-in questions, every round starts with players choosing what its questions are
+about: 🦁 حيوانات, 🍽️ أكل ونباتات, 🔬 علوم وفضاء, 🌍 العالم or 🫀 جسم الإنسان
+(`TRIVIA_CATEGORIES` in `@sahra/shared`, a `category` on every built-in card).
+
+- **One picker per question,** taking turns round the room over the whole game (`pickerIndex`),
+  online players first, nobody twice in a round while others haven't had a go.
+- **Three options each,** dealt by the server from categories that still have unasked questions;
+  a pick that wasn't on offer is refused.
+- **12 seconds** (`categoryPickMs`), over as soon as every picker has chosen. Whoever didn't
+  choose in time (or dropped) gets one of their options at random.
+- The question is the next unasked one of that category (swapped forward in the deck), and its
+  category shows above it on the phones and the host screen.
+- **Skipped** with AI-written packs (no categories), «عن الشلّة», and the party game.
 
 ### «عن الشلّة»: the players write the questions
 

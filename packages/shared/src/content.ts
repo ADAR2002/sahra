@@ -21,3 +21,25 @@ export type RoomThemePayload = z.input<typeof roomThemePayloadSchema>;
 
 /** Where a game's prompts came from: written by the AI, or the built-in pack. */
 export type PackSource = 'ai' | 'static';
+
+/**
+ * «مين الكذّاب؟»: what a built-in question is about. Before each question,
+ * one player picks its category from three on offer.
+ */
+export const TRIVIA_CATEGORIES = [
+  { id: 'ANIMALS', title: 'حيوانات', emoji: '🦁' },
+  { id: 'FOOD', title: 'أكل ونباتات', emoji: '🍽️' },
+  { id: 'SCIENCE', title: 'علوم وفضاء', emoji: '🔬' },
+  { id: 'WORLD', title: 'العالم', emoji: '🌍' },
+  { id: 'BODY', title: 'جسم الإنسان', emoji: '🫀' },
+] as const;
+
+export type TriviaCategory = (typeof TRIVIA_CATEGORIES)[number]['id'];
+export const TRIVIA_CATEGORY_IDS = TRIVIA_CATEGORIES.map((c) => c.id) as [
+  TriviaCategory,
+  ...TriviaCategory[],
+];
+export const triviaCategorySchema = z.enum(TRIVIA_CATEGORY_IDS);
+
+export const categoryPickPayloadSchema = z.object({ category: triviaCategorySchema });
+export type CategoryPickPayload = z.input<typeof categoryPickPayloadSchema>;
