@@ -83,5 +83,16 @@ export const MEDALS = ['🥇', '🥈', '🥉'];
 
 /** LIAR reveal order on the host: players' fakes, then the AI's fake, the truth last. */
 export const REVEAL_ORDER: Record<AnswerKind, number> = { PLAYER: 0, DECOY: 1, TRUTH: 2 };
-/** Seconds between two LIAR cards uncovering. */
+/** Seconds between two LIAR cards uncovering, when there are few of them. */
 export const REVEAL_STEP_S = 1.2;
+/**
+ * The truth (the last card) is out by this many seconds into the reveal, however
+ * many cards: the server shows a reveal for 10s (liarRevealMs), so everyone gets
+ * a few seconds to see it. 8 players make up to 10 cards: 9 × 1.2s would be too late.
+ */
+export const REVEAL_SPAN_S = 6;
+
+/** Seconds between two cards uncovering, for a reveal of `cards` cards. */
+export function revealStepS(cards: number): number {
+  return cards < 2 ? REVEAL_STEP_S : Math.min(REVEAL_STEP_S, REVEAL_SPAN_S / (cards - 1));
+}

@@ -16,7 +16,7 @@ import {
   playerById,
   ranked,
   REVEAL_ORDER,
-  REVEAL_STEP_S,
+  revealStepS,
   roundEmoji,
   roundHint,
   roundTitle,
@@ -164,6 +164,7 @@ function MatchupScreen({
       (a, b) => REVEAL_ORDER[a.reveal?.kind ?? 'PLAYER'] - REVEAL_ORDER[b.reveal?.kind ?? 'PLAYER'],
     )
     .map((a) => a.id);
+  const step = revealStepS(revealOrder.length);
   const totalVotes = matchup.answers.reduce((n, a) => n + (a.reveal?.voterIds.length ?? 0), 0);
   const about = matchup.aboutPlayerId ? playerById(room, matchup.aboutPlayerId) : undefined;
 
@@ -196,7 +197,7 @@ function MatchupScreen({
               key={answer.id}
               room={room}
               answer={answer}
-              delayS={revealOrder.indexOf(answer.id) * REVEAL_STEP_S}
+              delayS={revealOrder.indexOf(answer.id) * step}
             />
           ) : (
             <AnswerCard
@@ -228,7 +229,7 @@ function MatchupScreen({
           <BetResults
             room={room}
             bets={result.bets}
-            delayS={(revealOrder.length - 1) * REVEAL_STEP_S + 0.8}
+            delayS={(revealOrder.length - 1) * step + 0.8}
           />
         )}
         {result?.sweep && (

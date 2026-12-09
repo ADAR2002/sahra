@@ -1,7 +1,7 @@
 import type { RoomView } from '@sahra/shared';
 import { useEffect, useRef } from 'react';
 import { type Cue, play } from '../../lib/sound';
-import { REVEAL_STEP_S } from './game-utils';
+import { revealStepS } from './game-utils';
 
 export interface CueAt {
   cue: Cue;
@@ -41,7 +41,8 @@ export function soundCues(prev: RoomView | null, next: RoomView): CueAt[] {
       const matchup = next.game?.matchup;
       if (next.game?.roundKind === 'LIAR' && matchup) {
         // The truth card uncovers last (see REVEAL_ORDER): ding with it.
-        cues.push({ cue: 'truth', delayS: (matchup.answers.length - 1) * REVEAL_STEP_S + 0.3 });
+        const cards = matchup.answers.length;
+        cues.push({ cue: 'truth', delayS: (cards - 1) * revealStepS(cards) + 0.3 });
       }
       return cues;
     }

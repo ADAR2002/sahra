@@ -1,6 +1,13 @@
 import type { GameView } from '@sahra/shared';
 import { describe, expect, it } from 'vitest';
-import { roundEmoji, roundHint, roundTitle } from './game-utils';
+import {
+  roundEmoji,
+  roundHint,
+  roundTitle,
+  REVEAL_SPAN_S,
+  REVEAL_STEP_S,
+  revealStepS,
+} from './game-utils';
 
 const game = (patch: Partial<GameView>): GameView => ({
   pack: { title: 'T', source: 'static' },
@@ -38,5 +45,19 @@ describe('round titles', () => {
   it('«عن الشلّة» says the questions are about the players', () => {
     expect(roundHint(game({ round: 1, groupFacts: true }), 'LIAR')).toMatch(/عن واحد منكن/);
     expect(roundHint(game({ round: 1 }), 'LIAR')).toMatch(/معلومة غريبة/);
+  });
+});
+
+describe('revealStepS', () => {
+  it('keeps the usual pace for a few cards', () => {
+    expect(revealStepS(1)).toBe(REVEAL_STEP_S);
+    expect(revealStepS(4)).toBe(REVEAL_STEP_S);
+  });
+
+  it('speeds up so the truth (the last card) is out in time, even with 8 players', () => {
+    for (const cards of [5, 6, 8, 10]) {
+      expect((cards - 1) * revealStepS(cards)).toBeLessThanOrEqual(REVEAL_SPAN_S + 1e-9);
+    }
+    expect(revealStepS(10)).toBeCloseTo(6 / 9);
   });
 });
