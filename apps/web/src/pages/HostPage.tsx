@@ -8,8 +8,10 @@ import { HostMafia } from '../components/mafia/HostMafia';
 import { LiarSourcePicker } from '../components/LiarSourcePicker';
 import { ModePicker } from '../components/ModePicker';
 import { useHostSounds } from '../components/game/host-sounds';
+import { useHostSpeech } from '../components/game/host-speech';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { SoundToggle } from '../components/SoundToggle';
+import { SpeechToggle } from '../components/SpeechToggle';
 import { ThemePicker } from '../components/ThemePicker';
 import { useWakeLock } from '../hooks/useDevice';
 import { useOnConnect } from '../hooks/useOnConnect';
@@ -30,6 +32,7 @@ export function HostPage() {
   }, []);
   useOnConnect(connect);
   useHostSounds(room);
+  useHostSpeech(room);
   useWakeLock(room !== null); // a laptop as the TV screen must not go to sleep mid-game
   // Browsers allow sound only after a click: any click on this screen unlocks it.
   useEffect(() => {
@@ -56,7 +59,10 @@ export function HostPage() {
     return (
       <>
         {room.mafia ? <HostMafia room={room} /> : <HostGame room={room} />}
-        <SoundToggle className="fixed start-4 bottom-4 opacity-60 hover:opacity-100" />
+        <div className="fixed start-4 bottom-4 flex gap-2 opacity-60 hover:opacity-100">
+          <SoundToggle />
+          <SpeechToggle />
+        </div>
       </>
     );
   }
@@ -120,6 +126,7 @@ function HostLobby({ room }: { room: RoomView }) {
           </p>
           <div className="flex items-center gap-3">
             <SoundToggle />
+            <SpeechToggle />
             <ConnectionBadge />
           </div>
         </footer>

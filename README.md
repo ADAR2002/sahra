@@ -343,6 +343,13 @@ LOBBY → MAFIA_ROLES → (MAFIA_NIGHT → MAFIA_DAWN → MAFIA_DISCUSSION → M
   `apps/web/src/components/game/host-sounds.ts` is a pure function of two room snapshots, so each
   cue plays once. Browsers block audio until a click: the first click anywhere unlocks it, and
   the 🔊 button mutes (remembered in `localStorage`).
+- **Reading aloud 🗣️:** the TV reads each question as its vote opens («معلومة عن …» first for a
+  player's fact), with the browser's own voice (Web Speech API: free, no files, no server), and
+  stops when the vote ends. It picks a Syrian voice (`ar-SY`, e.g. Edge's natural ones), else any
+  Arabic voice; with no Arabic voice the 🗣️ button doesn't appear at all. It obeys 🔊 and has its
+  own switch (remembered). `speechAction(prev, next)` in
+  `apps/web/src/components/game/host-speech.ts` decides, purely, like `soundCues`. Phones never
+  read: in a phones-only room they would all talk at once.
 - **Motion:** results open in the order before the round, then rows slide to the new order (FLIP,
   `useFlip` in `src/lib/motion.ts`) while scores count up; confetti at game over. Everything
   respects the OS "reduce motion" setting.

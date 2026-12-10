@@ -52,6 +52,15 @@ export function useSoundState(): SoundState {
   );
 }
 
+/** Whether the screen may make noise right now: clicked once, and not muted. */
+export function soundIsOn(): boolean {
+  return state.unlocked && !state.muted;
+}
+
+export function isMuted(): boolean {
+  return state.muted;
+}
+
 /** Call from a click/tap handler: creates or resumes the audio context. */
 export function unlockAudio(): void {
   const Ctor = globalThis.AudioContext as typeof AudioContext | undefined;
