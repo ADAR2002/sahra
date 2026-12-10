@@ -83,6 +83,49 @@ describe('rooms & lobby (integration)', () => {
     expect(room.players.map((p) => p.character)).toEqual([6, 9]);
   });
 
+  // A slow server can answer after the client gave up waiting; the client then asks again.
+  it('asking again for a seat you already got returns that same seat, not ALREADY_IN_ROOM', async () => {
+    const host = await connect();
+    const created = await host.send('room:create', {});
+    const createdAgain = await host.send('room:create', {});
+    assert(created.ok && createdAgain.ok);
+    expect(createdAgain.data.hostToken).toBe(created.data.hostToken);
+    expect(createdAgain.data.room.code).toBe(created.data.room.code);
+    const code = created.data.room.code;
+
+    const phone = await connect();
+    const joined = await phone.send('room:join', { roomCode: code, nickname: 'سامي' });
+    const joinedAgain = await phone.send('room:join', {
+      roomCode: code.toLowerCase(),
+      nickname: 'سامي',
+    });
+    assert(joined.ok && joinedAgain.ok);
+    expect(joinedAgain.data.playerId).toBe(joined.data.playerId);
+    expect(joinedAgain.data.playerToken).toBe(joined.data.playerToken);
+    expect(joinedAgain.data.room.players).toHaveLength(1);
+
+    const phonesVip = await connect();
+    const opened = await phonesVip.send('room:create-phones', { nickname: 'لينا' });
+    const openedAgain = await phonesVip.send('room:create-phones', { nickname: 'لينا' });
+    assert(opened.ok && openedAgain.ok);
+    expect(openedAgain.data.playerId).toBe(opened.data.playerId);
+    expect(openedAgain.data.room.code).toBe(opened.data.room.code);
+    expect(openedAgain.data.room.players).toHaveLength(1);
+  });
+
+  it('a seated socket still can’t take a different seat', async () => {
+    const { code } = await createRoom();
+    const other = await createRoom();
+    const phone = await connect();
+    assert((await phone.send('room:join', { roomCode: code, nickname: 'سامي' })).ok);
+    const elsewhere = await phone.send('room:join', { roomCode: other.code, nickname: 'سامي' });
+    expect(elsewhere.ok || elsewhere.error.code).toBe('ALREADY_IN_ROOM');
+    const newRoom = await phone.send('room:create-phones', { nickname: 'سامي' });
+    expect(newRoom.ok || newRoom.error.code).toBe('ALREADY_IN_ROOM');
+    const asHost = await phone.send('room:create', {});
+    expect(asHost.ok || asHost.error.code).toBe('ALREADY_IN_ROOM');
+  });
+
   it('accepts a lowercase room code from the phone keyboard', async () => {
     const { code } = await createRoom();
     const phone = await connect();

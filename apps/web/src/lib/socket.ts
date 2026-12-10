@@ -23,6 +23,9 @@ export function getSocket(): AppSocket {
   return socket;
 }
 
+/** The error message `request` gives when the server didn't answer in time. */
+export const TIMED_OUT = 'Request timed out';
+
 /**
  * Like sendIntent, but never throws: a timeout (e.g. connection dropped mid-request)
  * becomes a normal error ack, so UI code only has one failure path to handle.
@@ -34,6 +37,6 @@ export async function request<E extends IntentName>(
   try {
     return await sendIntent(getSocket(), event, payload);
   } catch {
-    return { ok: false, error: { code: 'INTERNAL_ERROR', message: 'Request timed out' } };
+    return { ok: false, error: { code: 'INTERNAL_ERROR', message: TIMED_OUT } };
   }
 }

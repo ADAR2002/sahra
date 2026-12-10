@@ -63,6 +63,8 @@ export class GameGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, BeforeApplicationShutdown
 {
   private readonly logger = new Logger(GameGateway.name);
+  /** Per socket: the seat it last took (dies with the socket). See SeatReceipt. */
+  private readonly receipts = new WeakMap<AppSocket, SeatReceipt>();
   private shuttingDown = false;
 
   @WebSocketServer() private readonly server: AppServer;
@@ -114,9 +116,14 @@ export class GameGateway
   ): Promise<Ack<CreateRoomResult>> {
     return this.handle(async () => {
       parsePayload(emptyPayloadSchema, body);
+      const again = await this.replay(socket, (r) => r.via === 'room:create');
+      if (again?.receipt.via === 'room:create') {
+        return { hostToken: again.receipt.hostToken, room: again.room };
+      }
       this.requireNoSession(socket);
       const { state, hostToken } = await this.rooms.createRoom(socket.id);
       await this.attach(socket, { roomCode: state.code, role: 'host' });
+      this.receipts.set(socket, { via: 'room:create', roomCode: state.code, hostToken });
       this.logger.log(`room ${state.code} created`);
       return { hostToken, room: view(state) };
     });
@@ -172,8 +179,13 @@ export class GameGateway
   ): Promise<Ack<JoinRoomResult>> {
     return this.handle(async () => {
       const { roomCode, nickname, character } = parsePayload(joinRoomPayloadSchema, body);
+      const again = await this.replay(
+        socket,
+        (r) => r.via === 'room:join' && r.roomCode === roomCode,
+      );
+      if (again) return seatOf(again);
       this.requireNoSession(socket);
-      return this.joinAsPlayer(socket, roomCode, nickname, character);
+      return this.joinAsPlayer(socket, 'room:join', roomCode, nickname, character);
     });
   }
 
@@ -185,16 +197,19 @@ export class GameGateway
   ): Promise<Ack<JoinRoomResult>> {
     return this.handle(async () => {
       const { nickname, character } = parsePayload(createPhonesRoomPayloadSchema, body);
+      const again = await this.replay(socket, (r) => r.via === 'room:create-phones');
+      if (again) return seatOf(again);
       this.requireNoSession(socket);
       // Nobody gets the host token: the room has no host screen to rejoin.
       const { state } = await this.rooms.createRoom(null, 'PHONES');
       this.logger.log(`room ${state.code} created (phones only)`);
-      return this.joinAsPlayer(socket, state.code, nickname, character);
+      return this.joinAsPlayer(socket, 'room:create-phones', state.code, nickname, character);
     });
   }
 
   private async joinAsPlayer(
     socket: AppSocket,
+    via: 'room:join' | 'room:create-phones',
     roomCode: string,
     nickname: string,
     character: number | undefined,
@@ -213,6 +228,7 @@ export class GameGateway
     );
     // Join the channel BEFORE broadcasting, so the new player gets the snapshot too.
     await this.attach(socket, { roomCode, role: 'player', playerId });
+    this.receipts.set(socket, { via, roomCode, playerId, playerToken });
     this.publish(result);
     return { playerId, playerToken, room: view(result.state) };
   }
@@ -572,6 +588,7 @@ export class GameGateway
     const session = socket.data.session;
     if (!session) return;
     socket.data.session = undefined;
+    this.receipts.delete(socket);
     await socket.leave(channel(session.roomCode));
   }
 
@@ -585,6 +602,28 @@ export class GameGateway
     const session = this.requireSession(socket);
     if (session.role !== 'player') throw new IntentError('NOT_ALLOWED', 'Players only');
     return session;
+  }
+
+  /**
+   * The seat this socket already got from the same request, if it still sits
+   * in it: answering a retry with it makes create/join safe to repeat.
+   */
+  private async replay(
+    socket: AppSocket,
+    sameRequest: (receipt: SeatReceipt) => boolean,
+  ): Promise<{ receipt: SeatReceipt; room: RoomView } | null> {
+    const session = socket.data.session;
+    const receipt = this.receipts.get(socket);
+    if (!session || !receipt || session.roomCode !== receipt.roomCode || !sameRequest(receipt)) {
+      return null;
+    }
+    const sameSeat =
+      receipt.via === 'room:create'
+        ? session.role === 'host'
+        : session.role === 'player' && session.playerId === receipt.playerId;
+    if (!sameSeat) return null;
+    const state = await this.rooms.snapshot(receipt.roomCode);
+    return state ? { receipt, room: view(state) } : null;
   }
 
   private requireNoSession(socket: AppSocket): void {
@@ -601,6 +640,26 @@ export class GameGateway
 }
 
 /** Snapshot for clients, stamped with the server clock so they can run accurate countdowns. */
+/**
+ * What a socket was handed when it took a seat. If the reply got lost (the
+ * client timed out while the server was slow), the client asks again: it gets
+ * this same seat back instead of ALREADY_IN_ROOM.
+ */
+type SeatReceipt =
+  | { via: 'room:create'; roomCode: string; hostToken: string }
+  | {
+      via: 'room:join' | 'room:create-phones';
+      roomCode: string;
+      playerId: string;
+      playerToken: string;
+    };
+
+function seatOf(again: { receipt: SeatReceipt; room: RoomView }): JoinRoomResult {
+  const { receipt, room } = again;
+  if (receipt.via === 'room:create') throw new IntentError('ALREADY_IN_ROOM', 'Already in a room');
+  return { playerId: receipt.playerId, playerToken: receipt.playerToken, room };
+}
+
 function view(state: RoomState) {
   return toRoomView(state, Date.now());
 }

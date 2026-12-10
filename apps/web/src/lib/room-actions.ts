@@ -8,7 +8,7 @@ import type {
 } from '@sahra/shared';
 import { setRoom } from './room-store';
 import { favoriteCharacter, hostSession, type PlayerSession, playerSession } from './session';
-import { request } from './socket';
+import { request, TIMED_OUT } from './socket';
 
 /** Errors that mean "this saved session is dead, forget it". */
 const DEAD_SESSION: AckErrorCode[] = ['INVALID_SESSION', 'ROOM_NOT_FOUND'];
@@ -21,6 +21,17 @@ const DEAD_SESSION: AckErrorCode[] = ['INVALID_SESSION', 'ROOM_NOT_FOUND'];
 function singleFlight<T>(fn: () => Promise<T>): () => Promise<T> {
   let inFlight: Promise<T> | null = null;
   return () => (inFlight ??= fn().finally(() => (inFlight = null)));
+}
+
+/**
+ * Taking a seat (create/join) is safe to repeat: the server hands the same
+ * socket the seat it already gave it. So when the reply is lost (a slow server
+ * after a restart), ask once more instead of showing an error.
+ */
+async function seatRequest<T>(send: () => Promise<Ack<T>>): Promise<Ack<T>> {
+  const res = await send();
+  if (!res.ok && res.error.message === TIMED_OUT) return send();
+  return res;
 }
 
 // ── host screen ────────────────────────────────────────────────────────────
@@ -38,7 +49,7 @@ export const ensureHostRoom = singleFlight(async (): Promise<Ack<null>> => {
     if (!DEAD_SESSION.includes(res.error.code)) return res;
     hostSession.clear();
   }
-  const res = await request('room:create', {});
+  const res = await seatRequest(() => request('room:create', {}));
   if (!res.ok) return res;
   hostSession.save({ roomCode: res.data.room.code, hostToken: res.data.hostToken });
   setRoom(res.data.room);
@@ -48,11 +59,9 @@ export const ensureHostRoom = singleFlight(async (): Promise<Ack<null>> => {
 // ── phone ──────────────────────────────────────────────────────────────────
 
 export async function joinRoom(roomCode: string, nickname: string): Promise<Ack<null>> {
-  const res = await request('room:join', {
-    roomCode,
-    nickname,
-    character: favoriteCharacter.load(),
-  });
+  const res = await seatRequest(() =>
+    request('room:join', { roomCode, nickname, character: favoriteCharacter.load() }),
+  );
   if (!res.ok) return res;
   playerSession.save({
     roomCode: res.data.room.code,
@@ -66,10 +75,9 @@ export async function joinRoom(roomCode: string, nickname: string): Promise<Ack<
 
 /** «سهرة بلا تلفزيون»: open a room with no host screen and sit in it first (as the VIP). */
 export async function createPhonesRoom(nickname: string): Promise<Ack<null>> {
-  const res = await request('room:create-phones', {
-    nickname,
-    character: favoriteCharacter.load(),
-  });
+  const res = await seatRequest(() =>
+    request('room:create-phones', { nickname, character: favoriteCharacter.load() }),
+  );
   if (!res.ok) return res;
   playerSession.save({
     roomCode: res.data.room.code,

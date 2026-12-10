@@ -117,6 +117,11 @@ export class RoomsService implements OnApplicationBootstrap, BeforeApplicationSh
     });
   }
 
+  /** The room as it is now, read in turn with the room's other changes. */
+  snapshot(code: string): Promise<RoomState | null> {
+    return this.queue.run(code, () => this.store.get(code));
+  }
+
   private async onDeadline(code: string, deadline: number): Promise<void> {
     try {
       const result = await this.dispatch(code, { type: 'DEADLINE_REACHED', deadline });
